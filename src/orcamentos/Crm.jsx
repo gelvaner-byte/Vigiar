@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
-  Users, Search, Phone, Mail, MapPin, Plus, Check, X, Clock, AlertTriangle,
+  Users, Search, Phone, Mail, MapPin, Plus, Check, X, Clock, AlertTriangle, Upload,
   FileText, Wrench, MessageCircle, CalendarClock, Trash2, Building2, Package, ChevronRight,
 } from "lucide-react";
 import {
@@ -8,6 +8,7 @@ import {
   contatosDoCliente, ehColetivo, fichaDoCliente, linkWhatsApp, nomeDoTipo, procurar,
   proximoRetorno, situacaoDoRetorno, tipoDoCliente,
 } from "./crm.js";
+import Importar from "./Importar.jsx";
 
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "—");
@@ -426,6 +427,7 @@ export default function Crm({ clientes = [], orcamentos = [], ordens = [], propo
   const [aberta, setAberta] = useState(null);     // cliente da ficha
   const [editando, setEditando] = useState(null); // cliente em edição, ou {} para novo
   const [agendando, setAgendando] = useState(null);
+  const [importando, setImportando] = useState(false);
   const [vendo, setVendo] = useState("clientes"); // clientes | retornos | prospectados
   const leads = prospect?.leads || [];
 
@@ -477,6 +479,9 @@ export default function Crm({ clientes = [], orcamentos = [], ordens = [], propo
             </button>
           )}
         </div>
+        <button className="crm-btn fantasma" onClick={() => setImportando(true)} title="Trazer conversas do WhatsApp">
+          <Upload size={15} /> Importar
+        </button>
         <button className="crm-btn" onClick={() => setEditando({})}><Plus size={15} /> Novo cliente</button>
       </div>
 
@@ -608,6 +613,21 @@ export default function Crm({ clientes = [], orcamentos = [], ordens = [], propo
           onSalvar={(c) => { onSalvarCliente(c); setEditando(null); onToast(`${c.nome} salvo.`); }}
           onFechar={() => setEditando(null)}
           onToast={onToast}
+        />
+      )}
+
+      {importando && (
+        <Importar
+          clientes={clientes}
+          quemSou={quemSou}
+          onImportar={(novosClientes, novosRetornos) => {
+            novosClientes.forEach((c) => onSalvarCliente(c));
+            novosRetornos.forEach((r) => onSalvarRetorno(r));
+            setImportando(false);
+            onToast(`${novosClientes.length} contato(s) no CRM.`);
+          }}
+          onToast={onToast}
+          onFechar={() => setImportando(false)}
         />
       )}
 

@@ -5,6 +5,7 @@
 
 import { PERSONAS, ESPECIALISTAS } from './_personas.js'
 import { redigirProposta } from './_proposta.js'
+import { classificarConversas } from './_conversas.js'
 
 const MODELO = process.env.TRON_MODELO || 'claude-sonnet-5-5'
 const WORKSPACE = process.env.ANTHROPIC_WORKSPACE_ID || ''
@@ -292,6 +293,20 @@ const soTexto = (content) => (content || []).filter((b) => b.type === 'text').ma
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST.' })
+
+  // Classificar conversas de WhatsApp em lote, para a importação do CRM.
+  if (req.body?.tarefa === 'conversas') {
+    const quem = await donoAutenticado(req)
+    if (!quem) return res.status(401).json({ erro: 'Entre com a conta do dono.' })
+    try {
+      const conversas = Array.isArray(req.body.conversas) ? req.body.conversas.slice(0, 15) : []
+      const analise = await classificarConversas(conversas)
+      return res.status(200).json({ ok: true, analise })
+    } catch (e) {
+      console.error('conversas', e)
+      return res.status(502).json({ erro: String(e.message || e) })
+    }
+  }
 
   // Redigir proposta entra por aqui para não gastar uma função a mais do plano.
   // Quem pede é a tela do orçamento, e só quem está logado como dono.
