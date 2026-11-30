@@ -2,8 +2,8 @@ import React, { useMemo, useState } from "react";
 import { Upload, Check, X, AlertTriangle, Loader, MessageCircle, Users } from "lucide-react";
 import { supabase } from "./supabaseOrc";
 import {
-  SITUACOES, jaExiste, lerConversaExportada, montarRascunho, rascunhoParaCliente,
-  resumoDaImportacao, retornoSugerido, separarAutores,
+  SITUACOES, jaExiste, lerArquivoColetado, lerConversaExportada, montarRascunho,
+  rascunhoParaCliente, resumoDaImportacao, retornoSugerido, separarAutores,
 } from "./importar.js";
 
 const LOTE = 10;   // conversas por chamada ao agente
@@ -13,6 +13,9 @@ const LOTE = 10;   // conversas por chamada ao agente
 export function separarConversas(texto, nomesDaEmpresa) {
   const bruto = String(texto || "").trim();
   if (!bruto) return [];
+  // Arquivo do coletor: já vem separado e sabendo quem falou.
+  const doColetor = lerArquivoColetado(bruto);
+  if (doColetor) return doColetor;
   const blocos = bruto.includes("=== ")
     ? bruto.split(/^===\s*/m).filter((b) => b.trim())
     : [bruto];
@@ -140,7 +143,20 @@ export default function Importar({ clientes, quemSou, onImportar, onToast, onFec
                 placeholder="Vigiar, Gelvan, Pietra" />
               <span className="crm-dim">Serve para saber quem é o cliente e quem é a empresa.</span></label>
 
-            <label><span>Cole as conversas</span>
+            <label className="imp-arquivo">
+              <span>Subir o arquivo do coletor ou a conversa exportada</span>
+              <input type="file" accept=".json,.txt,text/plain,application/json"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setErro("");
+                  try { setTexto(await f.text()); onToast(`${f.name} carregado.`); }
+                  catch { setErro("Não consegui ler esse arquivo."); }
+                }} />
+            </label>
+
+            <label><span>Ou cole as conversas aqui</span>
               <textarea rows={12} value={texto} onChange={(e) => setTexto(e.target.value)}
                 placeholder={"=== Maria Silva | +55 31 98888-1111\n[12/03/2026 14:05] Maria Silva: Bom dia, vocês instalam câmera?\n[12/03/2026 14:30] Vigiar: Bom dia! Instalamos sim..."} /></label>
 

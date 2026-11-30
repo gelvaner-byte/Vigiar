@@ -58,6 +58,26 @@ export function separarAutores(msgs, nomesDaEmpresa = []) {
   return { autores, cliente, qtdPorAutor: Object.fromEntries(contagem) };
 }
 
+/* ===== arquivo do coletor ===== */
+// O script que roda no WhatsApp Web baixa um .json neste formato. Ter um formato próprio
+// evita depender de exportar conversa por conversa.
+export function lerArquivoColetado(texto) {
+  let dados;
+  try { dados = JSON.parse(texto); } catch { return null; }
+  const lista = Array.isArray(dados) ? dados : dados?.conversas;
+  if (!Array.isArray(lista)) return null;
+  return lista.map((c, i) => ({
+    id: c.id || `w${i}`,
+    nome: String(c.nome || "").trim(),
+    telefone: String(c.telefone || "").trim(),
+    mensagens: (c.mensagens || []).map((m) => ({
+      data: String(m.data || "").slice(0, 10),
+      autor: m.deMim ? "Vigiar" : (c.nome || "Cliente"),
+      texto: String(m.texto || "").trim(),
+    })).filter((m) => m.texto),
+  })).filter((c) => c.mensagens.length);
+}
+
 /* ===== o que dá para saber sem ler o conteúdo ===== */
 
 export const diasDesde = (iso, hoje) => {
