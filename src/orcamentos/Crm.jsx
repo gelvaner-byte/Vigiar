@@ -420,7 +420,7 @@ function Ficha({ cliente, dados, hoje, quemSou, onEditar, onRetorno, onInteracao
 
 export default function Crm({ clientes = [], orcamentos = [], ordens = [], propostas = [], retornos = [],
   prospect, quemSou, onSalvarCliente, onSalvarRetorno, onAbrirOrc, onAbrirOs,
-  onNovoOrc, onNovaOs, onLancarFeito, onAbrirLead, pedirNovo, onToast }) {
+  onNovoOrc, onNovaOs, onLancarFeito, onAbrirLead, pedirNovo, onImportarContatos, onToast }) {
   const hoje = new Date().toISOString().slice(0, 10);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState("todos");
@@ -621,10 +621,15 @@ export default function Crm({ clientes = [], orcamentos = [], ordens = [], propo
           clientes={clientes}
           quemSou={quemSou}
           onImportar={(novosClientes, novosRetornos) => {
-            novosClientes.forEach((c) => onSalvarCliente(c));
-            novosRetornos.forEach((r) => onSalvarRetorno(r));
+            // De uma vez só: um por um, cada gravação partiria da lista antiga e
+            // apagaria as anteriores.
+            if (onImportarContatos) onImportarContatos(novosClientes, novosRetornos);
+            else {
+              novosClientes.forEach((c) => onSalvarCliente(c));
+              novosRetornos.forEach((r) => onSalvarRetorno(r));
+            }
             setImportando(false);
-            onToast(`${novosClientes.length} contato(s) no CRM.`);
+            onToast(`${novosClientes.length} contato(s) no CRM${novosRetornos.length ? ` e ${novosRetornos.length} retorno(s) agendado(s)` : ""}.`);
           }}
           onToast={onToast}
           onFechar={() => setImportando(false)}

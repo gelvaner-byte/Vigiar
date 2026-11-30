@@ -712,7 +712,8 @@ function App() {
   const salvarCliente = (cli, { silencioso = false } = {}) => {
     const existe = clientes.some((x) => x.id === cli.id);
     if (silencioso) {
-      updClientes(clientes.map((x) => (x.id === cli.id ? cli : x)));
+      // Sem o ramo do "não existe", cliente novo sumia: map só troca quem já está na lista.
+      updClientes(existe ? clientes.map((x) => (x.id === cli.id ? cli : x)) : [...clientes, cli]);
       return cli;
     }
     updClientes(existe ? clientes.map((x) => (x.id === cli.id ? cli : x)) : [...clientes, cli]);
@@ -746,6 +747,23 @@ function App() {
     setCliAberto(null);
     setOsAberta({ novo: true, cliente: cli });
   };
+  // Importação em lote: uma gravação só para a lista inteira.
+  const importarContatos = (novosClientes = [], novosRetornos = []) => {
+    if (novosClientes.length) {
+      const porId = new Map(clientes.map((c) => [c.id, c]));
+      novosClientes.forEach((c) => porId.set(c.id, c));
+      updClientes([...porId.values()]);
+    }
+    if (novosRetornos.length) {
+      const porId = new Map(retornos.map((r) => [r.id, r]));
+      novosRetornos.forEach((r) => porId.set(r.id, r));
+      const lista = [...porId.values()];
+      setRetornos(lista);
+      salvarRegistros("retornos", novosRetornos).catch(falhaAoSalvar);
+    }
+    return { clientes: novosClientes.length, retornos: novosRetornos.length };
+  };
+
   // Retornos do CRM: ligar de volta, cobrar resposta, lembrar da manutenção.
   const [retornos, setRetornos] = useState([]);
   const salvarRetorno = (r) => {
@@ -1037,6 +1055,7 @@ function App() {
               quemSou={meuNome || meuEmail}
               onSalvarCliente={(c) => salvarCliente(c, { silencioso: true })}
               onSalvarRetorno={salvarRetorno}
+              onImportarContatos={importarContatos}
               onAbrirOrc={setOrcAberto}
               onAbrirOs={setOsAberta}
               onNovoOrc={novoOrcParaCliente}
@@ -1217,6 +1236,7 @@ function App() {
           retornos={retornos}
           onSalvarCliente={(c) => salvarCliente(c, { silencioso: true })}
           onSalvarRetorno={salvarRetorno}
+          onImportarContatos={importarContatos}
           onAbrirOrcamento={(o) => { setComandoAberto(false); setOrcAberto(o); }}
           onAbrirOrdem={(o) => { setComandoAberto(false); setOsAberta(o); }}
           onLancarCaixa={lancarCaixa}
