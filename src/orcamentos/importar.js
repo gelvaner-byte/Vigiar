@@ -78,6 +78,63 @@ export function lerArquivoColetado(texto) {
   })).filter((c) => c.mensagens.length);
 }
 
+/* ===== fichas já classificadas ===== */
+// Quando a leitura das conversas é feita fora do app, o arquivo já chega pronto:
+// { clientes: [...], retornos: [...] }. Aqui não há agente nenhum, só conferência.
+export function lerFichasProntas(texto) {
+  let dados;
+  try { dados = JSON.parse(texto); } catch { return null; }
+  if (!dados || !Array.isArray(dados.clientes)) return null;
+  const clientes = dados.clientes.filter((c) => c && c.id && c.nome);
+  if (!clientes.length) return null;
+  return { clientes, retornos: Array.isArray(dados.retornos) ? dados.retornos : [] };
+}
+
+const soWhatsApp = (c) => c?.importadoDoWhatsApp === true;
+const ehDaImportacao = (id) => /^i-(imp|cli-wa)-/.test(String(id || ""));
+
+// Encaixa as fichas prontas na base de hoje sem duplicar e sem atropelar cliente de verdade.
+//  - ficha nova                     -> entra como está
+//  - bate com import antigo do zap  -> substitui inteiro, mantendo o id (não quebra vínculos)
+//  - bate com cliente de verdade    -> só troca a anotação da conversa, o resto fica intacto
+export function aplicarFichasProntas({ fichas = [], retornos = [], clientes = [], retornosAtuais = [] }) {
+  const paraSalvar = [];
+  const deParaId = new Map();
+  let novos = 0, substituidos = 0, mesclados = 0;
+
+  fichas.forEach((f) => {
+    const existente = jaExiste(f, clientes);
+    if (!existente) {
+      paraSalvar.push(f);
+      deParaId.set(f.id, f.id);
+      novos += 1;
+      return;
+    }
+    deParaId.set(f.id, existente.id);
+    if (soWhatsApp(existente)) {
+      paraSalvar.push({ ...f, id: existente.id, criadoEm: existente.criadoEm || f.criadoEm });
+      substituidos += 1;
+      return;
+    }
+    const interacoes = (existente.interacoes || []).filter((i) => !ehDaImportacao(i.id));
+    paraSalvar.push({
+      ...existente,
+      telefone: existente.telefone || f.telefone,
+      observacoes: existente.observacoes || f.observacoes,
+      interacoes: [...(f.interacoes || []), ...interacoes],
+    });
+    mesclados += 1;
+  });
+
+  const novosRetornos = retornos.map((r) => ({ ...r, clienteId: deParaId.get(r.clienteId) || r.clienteId }));
+  // Os retornos que o agente tinha criado saem de cena — foram refeitos nestas fichas.
+  const apagarRetornos = retornosAtuais
+    .filter((r) => /^ret-imp-/.test(String(r.id || "")))
+    .map((r) => r.id);
+
+  return { clientes: paraSalvar, retornos: novosRetornos, apagarRetornos, resumo: { novos, substituidos, mesclados } };
+}
+
 /* ===== o que dá para saber sem ler o conteúdo ===== */
 
 export const diasDesde = (iso, hoje) => {

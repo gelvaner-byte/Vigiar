@@ -2,8 +2,8 @@ import React, { useMemo, useState } from "react";
 import { Upload, Check, X, AlertTriangle, Loader, MessageCircle, Users } from "lucide-react";
 import { supabase } from "./supabaseOrc";
 import {
-  SITUACOES, jaExiste, lerArquivoColetado, lerConversaExportada, montarRascunho,
-  rascunhoParaCliente, resumoDaImportacao, retornoSugerido, separarAutores,
+  SITUACOES, jaExiste, lerArquivoColetado, lerConversaExportada, lerFichasProntas,
+  montarRascunho, rascunhoParaCliente, resumoDaImportacao, retornoSugerido, separarAutores,
 } from "./importar.js";
 
 const LOTE = 10;   // conversas por chamada ao agente
@@ -33,11 +33,12 @@ export function separarConversas(texto, nomesDaEmpresa) {
   }).filter(Boolean);
 }
 
-export default function Importar({ clientes, quemSou, onImportar, onToast, onFechar }) {
+export default function Importar({ clientes, quemSou, onImportar, onImportarProntas, onToast, onFechar }) {
   const hoje = new Date().toISOString().slice(0, 10);
   const [texto, setTexto] = useState("");
   const [nomesEmpresa, setNomesEmpresa] = useState("Vigiar, Gelvan");
   const [rascunhos, setRascunhos] = useState([]);
+  const [prontas, setProntas] = useState(null);
   const [lendo, setLendo] = useState(false);
   const [progresso, setProgresso] = useState("");
   const [erro, setErro] = useState("");
@@ -123,7 +124,14 @@ export default function Importar({ clientes, quemSou, onImportar, onToast, onFec
       </header>
 
       <div className="crm-sheet-corpo">
-        {rascunhos.length === 0 ? (
+        {prontas ? (
+          <FichasProntas
+            pacote={prontas}
+            clientes={clientes}
+            onCancelar={() => setProntas(null)}
+            onConfirmar={() => onImportarProntas(prontas)}
+          />
+        ) : rascunhos.length === 0 ? (
           <>
             <div className="imp-como">
               <h4>Como trazer as conversas</h4>
@@ -151,8 +159,13 @@ export default function Importar({ clientes, quemSou, onImportar, onToast, onFec
                   e.target.value = "";
                   if (!f) return;
                   setErro("");
-                  try { setTexto(await f.text()); onToast(`${f.name} carregado.`); }
-                  catch { setErro("Não consegui ler esse arquivo."); }
+                  try {
+                    const conteudo = await f.text();
+                    // Arquivo já classificado fora do app: não passa pelo agente.
+                    const jaPronto = onImportarProntas ? lerFichasProntas(conteudo) : null;
+                    if (jaPronto) { setProntas(jaPronto); onToast(`${jaPronto.clientes.length} fichas já classificadas.`); return; }
+                    setTexto(conteudo); onToast(`${f.name} carregado.`);
+                  } catch { setErro("Não consegui ler esse arquivo."); }
                 }} />
             </label>
 
@@ -230,6 +243,72 @@ export default function Importar({ clientes, quemSou, onImportar, onToast, onFec
         )}
       </div>
     </div>
+  );
+}
+
+/* Fichas que já vêm classificadas: aqui só se confere e grava. */
+function FichasProntas({ pacote, clientes, onCancelar, onConfirmar }) {
+  const { novas, corrigidas, juntadas, porSituacao } = useMemo(() => {
+    const conta = { novas: 0, corrigidas: 0, juntadas: 0, porSituacao: {} };
+    pacote.clientes.forEach((f) => {
+      const achou = jaExiste(f, clientes);
+      if (!achou) conta.novas += 1;
+      else if (achou.importadoDoWhatsApp) conta.corrigidas += 1;
+      else conta.juntadas += 1;
+      const s = f.situacaoWhatsApp || "indefinido";
+      conta.porSituacao[s] = (conta.porSituacao[s] || 0) + 1;
+    });
+    return conta;
+  }, [pacote, clientes]);
+
+  return (
+    <>
+      <div className="imp-resumo">
+        <div><b>{novas}</b><span>fichas novas</span></div>
+        <div><b>{corrigidas}</b><span>corrigem a importação antiga</span></div>
+        <div><b>{juntadas}</b><span>entram em cliente que já existe</span></div>
+      </div>
+      <p className="crm-dim">
+        Estas fichas já vieram classificadas — não passam por agente nenhum. Quem já é cliente
+        de verdade mantém a ficha dele e recebe só a anotação da conversa.
+        {pacote.retornos.length ? ` ${pacote.retornos.length} retornos serão agendados.` : ""}
+      </p>
+
+      <ul className="imp-lista">
+        {pacote.clientes.map((f) => {
+          const achou = jaExiste(f, clientes);
+          const sit = SITUACOES[f.situacaoWhatsApp] || SITUACOES.indefinido;
+          return (
+            <li key={f.id}>
+              <div className="imp-dados">
+                <div className="imp-linha1">
+                  <span className="imp-nome">{f.nome}</span>
+                  <span className="imp-meta"><span style={{ color: sit.cor }}>{sit.nome}</span></span>
+                </div>
+                <p className="imp-resumo-txt">{(f.interacoes?.[0]?.texto || "").split("\n").slice(-1)[0]}</p>
+                <div className="imp-meta">
+                  <span>{f.telefone || "sem telefone"}</span>
+                  {f.conversaMensagens ? <span>{f.conversaMensagens} mensagens</span> : null}
+                  {f.ultimoContato ? <span>última: {f.ultimoContato.split("-").reverse().join("/")}</span> : null}
+                  {f.observacoes ? <span className="imp-serv">{f.observacoes.replace(/^Próximo passo:\s*/, "")}</span> : null}
+                  {achou ? <span className="imp-ja">{achou.importadoDoWhatsApp ? "corrige ficha importada" : `junta com ${achou.nome}`}</span> : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="imp-acoes">
+        <button className="crm-btn" onClick={onCancelar}><X size={15} /> Cancelar</button>
+        <button className="crm-btn" onClick={onConfirmar}>
+          <Users size={15} /> Gravar {pacote.clientes.length} fichas no CRM
+        </button>
+      </div>
+      <p className="crm-dim">
+        {Object.entries(porSituacao).map(([k, n]) => `${SITUACOES[k]?.nome || k}: ${n}`).join(" · ")}
+      </p>
+    </>
   );
 }
 

@@ -14,9 +14,10 @@ import TelaProposta from "./Proposta.jsx";
 import PainelCrm from "./Crm.jsx";
 import { propostaDesatualizada } from "./proposta.js";
 import {
-  carregarTudo, sincronizarLista, salvarRegistros, salvarConfig,
+  carregarTudo, sincronizarLista, salvarRegistros, salvarConfig, excluirRegistros,
   assinarMudancas, lerCache, gravarCache,
 } from "./storage";
+import { aplicarFichasProntas } from "./importar.js";
 
 /* ============ armazenamento ============ */
 // Dados ficam no Supabase (compartilhados). Só a "vendedora ativa" é por aparelho.
@@ -764,6 +765,23 @@ function App() {
     return { clientes: novosClientes.length, retornos: novosRetornos.length };
   };
 
+  // Fichas já classificadas fora do app: substituem a importação antiga sem duplicar.
+  const importarFichasProntas = ({ clientes: fichas = [], retornos: rets = [] }) => {
+    const r = aplicarFichasProntas({ fichas, retornos: rets, clientes, retornosAtuais: retornos });
+    if (r.clientes.length) {
+      const porId = new Map(clientes.map((c) => [c.id, c]));
+      r.clientes.forEach((c) => porId.set(c.id, c));
+      updClientes([...porId.values()]);
+    }
+    const sobraram = retornos.filter((x) => !r.apagarRetornos.includes(x.id));
+    const porId = new Map(sobraram.map((x) => [x.id, x]));
+    r.retornos.forEach((x) => porId.set(x.id, x));
+    setRetornos([...porId.values()]);
+    if (r.retornos.length) salvarRegistros("retornos", r.retornos).catch(falhaAoSalvar);
+    if (r.apagarRetornos.length) excluirRegistros("retornos", r.apagarRetornos).catch(falhaAoSalvar);
+    return { ...r.resumo, retornos: r.retornos.length, apagados: r.apagarRetornos.length };
+  };
+
   // Retornos do CRM: ligar de volta, cobrar resposta, lembrar da manutenção.
   const [retornos, setRetornos] = useState([]);
   const salvarRetorno = (r) => {
@@ -1056,6 +1074,7 @@ function App() {
               onSalvarCliente={(c) => salvarCliente(c, { silencioso: true })}
               onSalvarRetorno={salvarRetorno}
               onImportarContatos={importarContatos}
+              onImportarFichasProntas={importarFichasProntas}
               onAbrirOrc={setOrcAberto}
               onAbrirOs={setOsAberta}
               onNovoOrc={novoOrcParaCliente}
@@ -1237,6 +1256,7 @@ function App() {
           onSalvarCliente={(c) => salvarCliente(c, { silencioso: true })}
           onSalvarRetorno={salvarRetorno}
           onImportarContatos={importarContatos}
+          onImportarFichasProntas={importarFichasProntas}
           onAbrirOrcamento={(o) => { setComandoAberto(false); setOrcAberto(o); }}
           onAbrirOrdem={(o) => { setComandoAberto(false); setOsAberta(o); }}
           onLancarCaixa={lancarCaixa}

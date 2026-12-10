@@ -420,7 +420,8 @@ function Ficha({ cliente, dados, hoje, quemSou, onEditar, onRetorno, onInteracao
 
 export default function Crm({ clientes = [], orcamentos = [], ordens = [], propostas = [], retornos = [],
   prospect, quemSou, onSalvarCliente, onSalvarRetorno, onAbrirOrc, onAbrirOs,
-  onNovoOrc, onNovaOs, onLancarFeito, onAbrirLead, pedirNovo, onImportarContatos, onToast }) {
+  onNovoOrc, onNovaOs, onLancarFeito, onAbrirLead, pedirNovo, onImportarContatos,
+  onImportarFichasProntas, onToast }) {
   const hoje = new Date().toISOString().slice(0, 10);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState("todos");
@@ -631,6 +632,11 @@ export default function Crm({ clientes = [], orcamentos = [], ordens = [], propo
             setImportando(false);
             onToast(`${novosClientes.length} contato(s) no CRM${novosRetornos.length ? ` e ${novosRetornos.length} retorno(s) agendado(s)` : ""}.`);
           }}
+          onImportarProntas={onImportarFichasProntas && ((pacote) => {
+            const r = onImportarFichasProntas(pacote);
+            setImportando(false);
+            onToast(`${r.novos} ficha(s) nova(s), ${r.substituidos} corrigida(s), ${r.mesclados} juntada(s) a cliente que já existia. ${r.retornos} retorno(s).`);
+          })}
           onToast={onToast}
           onFechar={() => setImportando(false)}
         />
