@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   ShieldCheck, X, Lock, TrendingUp, FileText, Wrench, Users, Package,
   AlertTriangle, Megaphone, Bot, CircleDollarSign, Activity, Radio, Brain, ShoppingCart, Target, ScrollText, Wallet,
+  MessageSquare,
 } from "lucide-react";
 import { supabase } from "./supabaseOrc";
 import TronChat from "./Tron.jsx";
@@ -14,6 +15,7 @@ import PainelPoliticas from "./Politicas.jsx";
 import PainelCaixa, { resumoCaixa } from "./Caixa.jsx";
 import PainelMarketing, { buscarMarketing } from "./Marketing.jsx";
 import PainelCrm from "./Crm.jsx";
+import PainelCrmIA, { buscarCrmIA, sincronizarCrmIA, conferirRevisao } from "./CrmInteligente.jsx";
 import { memoriasDasPoliticas, situacaoDaValidade } from "./politicas.js";
 
 /* ============ Centro de Comando — área restrita do dono ============ */
@@ -202,6 +204,27 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
     catch (e) { onToast && onToast("Prospecção: " + String(e.message || e)); }
     finally { setLendoProspect(false); }
   };
+
+  // CRM Inteligente: o painel lê o estado real do servidor, não um indicador de enfeite.
+  const [crmIA, setCrmIA] = useState(null);
+  const [lendoCrmIA, setLendoCrmIA] = useState(false);
+  const atualizarCrmIA = async () => {
+    setLendoCrmIA(true);
+    try { setCrmIA(await buscarCrmIA()); }
+    catch (e) {
+      setCrmIA(null);
+      onToast && onToast("CRM Inteligente: " + String(e.message || e));
+    } finally { setLendoCrmIA(false); }
+  };
+  const sincronizarAgora = async () => {
+    setLendoCrmIA(true);
+    try {
+      const r = await sincronizarCrmIA();
+      onToast && onToast(`${r.analisadas} conversa(s) lida(s): ${r.novos} cliente(s) novo(s), ${r.atualizados} atualizado(s).`);
+      setCrmIA(await buscarCrmIA());
+    } catch (e) { onToast && onToast("Sincronizar: " + String(e.message || e)); }
+    finally { setLendoCrmIA(false); }
+  };
   const hoje = new Date().toISOString().slice(0, 10);
   const mes = hoje.slice(0, 7);
 
@@ -277,6 +300,9 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
         const n = retornos.filter((r) => (!r.situacao || r.situacao === "aberto") && r.data && r.data <= hoje).length;
         return n || null;
       })(), urgente: retornos.some((r) => (!r.situacao || r.situacao === "aberto") && r.data && r.data < hoje) },
+    { id: "crmia", nome: "CRM INTELIGENTE", icon: <MessageSquare size={14} />,
+      badge: (crmIA?.revisoes?.length || 0) + (crmIA?.fila || 0) || null,
+      urgente: !!(crmIA?.revisoes?.length || crmIA?.urgentes) },
     { id: "tron", nome: "TRON", icon: <Bot size={14} /> },
     { id: "ml", nome: "MERCADO LIVRE", icon: <ShoppingCart size={14} />, badge: ml?.anuncios?.ativos || null },
     { id: "prospect", nome: "PROSPECÇÃO", icon: <Target size={14} />,
@@ -332,6 +358,7 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
           atualizarMl();
           atualizarProspect();
           atualizarMarketing();
+          atualizarCrmIA();
         }} onFechar={onFechar} />
       ) : (
         <>
@@ -564,6 +591,19 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
               onToast={onToast}
             />
           </Painel>
+        )}
+
+        {aba === "crmia" && (
+          <div className="cmd-cheio">
+            <PainelCrmIA dados={crmIA} lendo={lendoCrmIA}
+              onAtualizar={atualizarCrmIA} onSincronizar={sincronizarAgora}
+              onResolverRevisao={async (r) => {
+                try {
+                  await conferirRevisao(r);
+                  setCrmIA((a) => (a ? { ...a, revisoes: a.revisoes.filter((x) => x.id !== r.id) } : a));
+                } catch (e) { onToast && onToast("Não deu para marcar: " + String(e.message || e)); }
+              }} />
+          </div>
         )}
 
         {aba === "marketing" && (

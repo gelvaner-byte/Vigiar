@@ -1,0 +1,174 @@
+// Ligação com o WhatsApp Business oficial (Cloud API da Meta).
+// Só ESCUTA: recebe o webhook, guarda a mensagem e transcreve áudio. Nada aqui manda
+// mensagem para cliente nenhum — não existe função de envio neste arquivo, de propósito.
+//
+// O que a Meta entrega no webhook:
+//   messages          → mensagem que o cliente mandou
+//   message_echoes    → mensagem que a equipe mandou (só no modo coexistência)
+//   statuses          → entregue/lido (ignoramos, não serve para o CRM)
+import crypto from 'node:crypto'
+
+const GRAFO = 'https://graph.facebook.com/v23.0'
+
+export const TOKEN = () => process.env.WHATSAPP_TOKEN || ''
+export const PHONE_ID = () => process.env.WHATSAPP_PHONE_ID || ''
+export const APP_SECRET = () => process.env.META_APP_SECRET || ''
+export const VERIFY_TOKEN = () => process.env.WHATSAPP_VERIFY_TOKEN || ''
+export const configurado = () => !!(TOKEN() && PHONE_ID() && APP_SECRET())
+
+/* ===== autenticidade ===== */
+
+// A Meta assina o corpo cru com o App Secret. Sem conferir isso, qualquer um na internet
+// conseguiria inventar conversas e sujar o CRM.
+export function assinaturaConfere(corpoCru, cabecalho) {
+  const segredo = APP_SECRET()
+  if (!segredo) return false
+  const veio = String(cabecalho || '')
+  if (!veio.startsWith('sha256=')) return false
+  const nosso = 'sha256=' + crypto.createHmac('sha256', segredo).update(corpoCru).digest('hex')
+  const a = Buffer.from(veio)
+  const b = Buffer.from(nosso)
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+// O corpo cru, byte a byte, porque é sobre ele que a Meta calcula a assinatura.
+// A rota pede bodyParser desligado, mas se algum dia a plataforma mudar e o corpo chegar
+// já lido, o último caminho reserializa o JSON — a Meta manda compacto, então costuma
+// bater; se não bater, a assinatura falha e a mensagem é recusada, que é o lado seguro.
+export async function lerCorpoCru(req) {
+  if (req.rawBody) return Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody)
+  if (!req.readableEnded && !req.body) {
+    return new Promise((resolve, reject) => {
+      const partes = []
+      req.on('data', (p) => partes.push(p))
+      req.on('end', () => resolve(Buffer.concat(partes)))
+      req.on('error', reject)
+    })
+  }
+  if (typeof req.body === 'string') return Buffer.from(req.body)
+  return Buffer.from(JSON.stringify(req.body ?? {}))
+}
+
+/* ===== telefone ===== */
+
+// A Meta manda 553188887777. O CRM guarda (31) 98888-7777.
+export function formatarTelefone(bruto) {
+  let d = String(bruto || '').replace(/\D/g, '')
+  if (d.startsWith('55') && d.length > 10) d = d.slice(2)
+  // Celular de BH antigo vem sem o 9.
+  if (d.length === 10 && /^[6-9]/.test(d.slice(2))) d = d.slice(0, 2) + '9' + d.slice(2)
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+  return bruto ? `+${String(bruto).replace(/\D/g, '')}` : ''
+}
+export const chaveTelefone = (bruto) => String(bruto || '').replace(/\D/g, '').slice(-8)
+
+/* ===== leitura do webhook ===== */
+
+const TIPOS_TEXTO = {
+  text: (m) => m.text?.body || '',
+  button: (m) => m.button?.text || '',
+  interactive: (m) => m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '',
+  location: (m) => {
+    const l = m.location || {}
+    return [l.name, l.address, l.latitude && `${l.latitude},${l.longitude}`].filter(Boolean).join(' · ')
+  },
+  contacts: (m) => (m.contacts || []).map((c) => c.name?.formatted_name).filter(Boolean).join(', '),
+  order: () => '(pedido do catálogo)',
+  system: () => '',
+  unsupported: () => '',
+}
+
+// Transforma o pacote da Meta numa lista simples de mensagens.
+export function lerWebhook(corpo) {
+  const saida = []
+  for (const entrada of corpo?.entry || []) {
+    for (const mud of entrada.changes || []) {
+      const v = mud.value || {}
+      const nomes = new Map((v.contacts || []).map((c) => [c.wa_id, c.profile?.name || '']))
+      const campo = mud.field === 'message_echoes' ? 'echo' : 'cliente'
+      const lista = campo === 'echo' ? (v.message_echoes || []) : (v.messages || [])
+
+      for (const m of lista) {
+        // No echo o cliente é o destinatário; na mensagem recebida é quem mandou.
+        const telefone = campo === 'echo' ? (m.to || m.recipient_id || '') : (m.from || '')
+        if (!telefone) continue
+        const tipo = m.type || 'text'
+        const midia = m[tipo] && m[tipo].id ? { id: m[tipo].id, mime: m[tipo].mime_type || '' } : null
+        saida.push({
+          id: m.id,
+          telefone,
+          nomePerfil: nomes.get(m.from) || '',
+          daEmpresa: campo === 'echo',
+          tipo,
+          texto: (TIPOS_TEXTO[tipo] || (() => ''))(m) || m[tipo]?.caption || '',
+          midia,
+          em: new Date(Number(m.timestamp || 0) * 1000 || Date.now()).toISOString(),
+        })
+      }
+    }
+  }
+  return saida
+}
+
+/* ===== mídia e transcrição ===== */
+
+async function baixarMidia(idMidia) {
+  const r1 = await fetch(`${GRAFO}/${idMidia}`, { headers: { Authorization: `Bearer ${TOKEN()}` } })
+  if (!r1.ok) throw new Error(`mídia ${idMidia}: ${r1.status}`)
+  const { url, mime_type: mime } = await r1.json()
+  const r2 = await fetch(url, { headers: { Authorization: `Bearer ${TOKEN()}` } })
+  if (!r2.ok) throw new Error(`download da mídia: ${r2.status}`)
+  return { bytes: Buffer.from(await r2.arrayBuffer()), mime: mime || 'application/octet-stream' }
+}
+
+const EXT = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'mp4', 'audio/amr': 'amr', 'audio/aac': 'aac' }
+
+// Claude não ouve áudio: a transcrição é feita por um serviço de fala e só o texto
+// resultante é que vai para o agente.
+export async function transcrever(idMidia) {
+  const chave = process.env.OPENAI_API_KEY
+  if (!chave) return { texto: '', erro: 'sem OPENAI_API_KEY para transcrever áudio' }
+  try {
+    const { bytes, mime } = await baixarMidia(idMidia)
+    if (bytes.length > 24 * 1024 * 1024) return { texto: '', erro: 'áudio grande demais' }
+    const form = new FormData()
+    form.append('file', new Blob([bytes], { type: mime }), `audio.${EXT[mime.split(';')[0]] || 'ogg'}`)
+    form.append('model', process.env.TRANSCRICAO_MODELO || 'whisper-1')
+    form.append('language', 'pt')
+    const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST', headers: { Authorization: `Bearer ${chave}` }, body: form,
+    })
+    const d = await r.json()
+    if (!r.ok) return { texto: '', erro: d?.error?.message || `transcrição falhou (${r.status})` }
+    return { texto: String(d.text || '').trim(), erro: '' }
+  } catch (e) {
+    return { texto: '', erro: String(e.message || e) }
+  }
+}
+
+// Imagem e documento: guardamos a descrição, não o arquivo.
+export function descreverAnexo(m) {
+  if (m.tipo === 'image') return m.texto ? `(imagem: ${m.texto})` : '(imagem enviada)'
+  if (m.tipo === 'document') return m.texto ? `(documento: ${m.texto})` : '(documento enviado)'
+  if (m.tipo === 'video') return '(vídeo enviado)'
+  if (m.tipo === 'sticker') return '(figurinha)'
+  return m.texto || ''
+}
+
+/* ===== saúde da ligação ===== */
+
+export async function checarNumero() {
+  if (!configurado()) return { ok: false, erro: 'Faltam as variáveis do WhatsApp na Vercel.' }
+  try {
+    const r = await fetch(`${GRAFO}/${PHONE_ID()}?fields=display_phone_number,verified_name,quality_rating`, {
+      headers: { Authorization: `Bearer ${TOKEN()}` },
+    })
+    const d = await r.json()
+    if (!r.ok) return { ok: false, erro: d?.error?.message || `Meta respondeu ${r.status}` }
+    return { ok: true, numero: d.display_phone_number, nome: d.verified_name, qualidade: d.quality_rating }
+  } catch (e) {
+    return { ok: false, erro: String(e.message || e) }
+  }
+}

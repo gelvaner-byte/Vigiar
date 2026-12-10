@@ -9,6 +9,7 @@ import {
   proximoRetorno, situacaoDoRetorno, tipoDoCliente,
 } from "./crm.js";
 import Importar from "./Importar.jsx";
+import { ROTULO_ETAPA, ROTULO_SERVICO } from "./funil.js";
 
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR") : "—");
@@ -289,7 +290,9 @@ function Ficha({ cliente, dados, hoje, quemSou, onEditar, onRetorno, onInteracao
           {[["atendimentos", `Atendimentos (${f.atendimentos.length})`],
             ["contatos", `Contatos (${contatos.length})`],
             ["historico", `Histórico (${f.marcos.length})`],
-            ["equipamentos", `Equipamentos (${f.equipamentos.length})`]].map(([id, nome]) => (
+            ["equipamentos", `Equipamentos (${f.equipamentos.length})`],
+            ...(cliente.alteracoesDoAgente?.length
+              ? [["agente", `Agente (${cliente.alteracoesDoAgente.length})`]] : [])].map(([id, nome]) => (
             <button key={id} className={aba === id ? "on" : ""} onClick={() => setAba(id)}>{nome}</button>
           ))}
         </nav>
@@ -389,6 +392,42 @@ function Ficha({ cliente, dados, hoje, quemSou, onEditar, onRetorno, onInteracao
                 ))}
               </ul>
             )}
+          </>
+        )}
+
+        {/* O que o agente do WhatsApp entendeu e o trecho da conversa que justificou cada mudança. */}
+        {aba === "agente" && !!cliente.alteracoesDoAgente?.length && (
+          <>
+            {cliente.resumoDoAgente && <p className="crm-dim"><b>Resumo:</b> {cliente.resumoDoAgente}</p>}
+            {cliente.proximaAcao && <p className="crm-dim"><b>Próxima ação:</b> {cliente.proximaAcao}</p>}
+            {cliente.pendencias && <p className="crm-dim"><b>Pendências:</b> {cliente.pendencias}</p>}
+            {cliente.valoresFalados && <p className="crm-dim"><b>Valores falados na conversa:</b> {cliente.valoresFalados}</p>}
+            <div className="crm-acoes-topo">
+              {cliente.funil && <span className="crm-chip">{ROTULO_ETAPA[cliente.funil] || cliente.funil}</span>}
+              {cliente.funilSugerido && (
+                <span className="crm-chip">Sugerido: {ROTULO_ETAPA[cliente.funilSugerido] || cliente.funilSugerido}</span>
+              )}
+              {(cliente.servicos || []).map((s) => (
+                <span key={s} className="crm-chip">{ROTULO_SERVICO[s] || s}</span>
+              ))}
+            </div>
+            <ul className="crm-linha-tempo">
+              {cliente.alteracoesDoAgente.map((a, i) => (
+                <li key={i}>
+                  <span className="crm-quando">{quando(a.em)}</span>
+                  <div>
+                    <b>{a.aplicada ? "Etapa movida" : "Sugestão para você conferir"}</b>{" "}
+                    {ROTULO_ETAPA[a.etapaDe] || a.etapaDe} → {ROTULO_ETAPA[String(a.etapaPara).replace(" (sugerida)", "")] || a.etapaPara}
+                    {a.prova && <em>“{a.prova}”</em>}
+                    {a.confianca === "baixa" && <em>o agente não teve certeza</em>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="crm-dim" style={{ marginTop: 12 }}>
+              O agente lê a conversa e organiza a ficha. Ele não manda mensagem, não aprova
+              orçamento e não mexe em valor.
+            </p>
           </>
         )}
 

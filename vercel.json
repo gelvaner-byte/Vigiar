@@ -12,6 +12,7 @@
   ],
   "functions": {
     "api/cron.js": { "maxDuration": 300 },
+    "api/whatsapp.js": { "maxDuration": 300 },
     "api/marketing.js": { "maxDuration": 300 },
     "api/prospect/pesquisar.js": { "maxDuration": 300 }
   }

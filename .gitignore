@@ -4,3 +4,6 @@ dist
 .env
 .env.local
 .vercel
+
+# Fichas de clientes exportadas — dados pessoais, nunca no repositório
+fichas-whatsapp-*.json
