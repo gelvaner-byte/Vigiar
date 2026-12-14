@@ -60,7 +60,7 @@ ok('a chave de 8 dígitos liga as duas formas do mesmo número', () => {
 /* ===== leitura do webhook ===== */
 
 const pacote = (campo, msgs, contatos = []) => ({
-  entry: [{ changes: [{ field: campo, value: { contacts: contatos, [campo === 'message_echoes' ? 'message_echoes' : 'messages']: msgs } }] }],
+  entry: [{ changes: [{ field: campo, value: { contacts: contatos, [wa.CAMPOS_ECO.has(campo) ? 'message_echoes' : 'messages']: msgs } }] }],
 })
 
 console.log('\nLeitura do webhook')
@@ -78,6 +78,17 @@ ok('mensagem da equipe (echo) usa o destinatário como telefone do cliente', () 
   ]))
   assert.equal(m.daEmpresa, true)
   assert.equal(m.telefone, '5531988887777')
+})
+ok('resposta dada pelo celular (coexistência) também conta como da empresa', () => {
+  // No modo coexistência a Meta chama o campo de smb_message_echoes. Se o código só
+  // olhasse message_echoes, tudo que a equipe responde pelo celular viraria mensagem
+  // de cliente — o CRM acharia que o cliente falou sozinho.
+  const [m] = wa.lerWebhook(pacote('smb_message_echoes', [
+    { id: 'wamid.9', from: '5531999990000', to: '5531988887777', type: 'text', text: { body: 'Passo aí amanhã às 9h' }, timestamp: '1760000400' },
+  ]))
+  assert.equal(m.daEmpresa, true)
+  assert.equal(m.telefone, '5531988887777')
+  assert.equal(m.texto, 'Passo aí amanhã às 9h')
 })
 ok('endereço compartilhado chega como texto', () => {
   const [m] = wa.lerWebhook(pacote('messages', [

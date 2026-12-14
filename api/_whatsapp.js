@@ -3,12 +3,16 @@
 // mensagem para cliente nenhum — não existe função de envio neste arquivo, de propósito.
 //
 // O que a Meta entrega no webhook:
-//   messages          → mensagem que o cliente mandou
-//   message_echoes    → mensagem que a equipe mandou (só no modo coexistência)
-//   statuses          → entregue/lido (ignoramos, não serve para o CRM)
+//   messages            → mensagem que o cliente mandou
+//   message_echoes      → resposta que a equipe mandou pela API
+//   smb_message_echoes  → resposta que a equipe mandou pelo celular (coexistência)
+//   statuses            → entregue/lido (ignoramos, não serve para o CRM)
 import crypto from 'node:crypto'
 
 const GRAFO = 'https://graph.facebook.com/v23.0'
+
+// Os dois nomes de campo que significam "quem falou foi a Vigiar, não o cliente".
+export const CAMPOS_ECO = new Set(['message_echoes', 'smb_message_echoes'])
 
 export const TOKEN = () => process.env.WHATSAPP_TOKEN || ''
 export const PHONE_ID = () => process.env.WHATSAPP_PHONE_ID || ''
@@ -87,7 +91,10 @@ export function lerWebhook(corpo) {
     for (const mud of entrada.changes || []) {
       const v = mud.value || {}
       const nomes = new Map((v.contacts || []).map((c) => [c.wa_id, c.profile?.name || '']))
-      const campo = mud.field === 'message_echoes' ? 'echo' : 'cliente'
+      // 'message_echoes'     → a equipe respondeu pela API
+      // 'smb_message_echoes' → a equipe respondeu pelo celular (coexistência)
+      // Nos dois casos a Meta entrega a lista dentro de value.message_echoes.
+      const campo = CAMPOS_ECO.has(mud.field) ? 'echo' : 'cliente'
       const lista = campo === 'echo' ? (v.message_echoes || []) : (v.messages || [])
 
       for (const m of lista) {
