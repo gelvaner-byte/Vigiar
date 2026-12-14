@@ -121,6 +121,28 @@ export default function CrmInteligente({ dados, lendo, onAtualizar, onSincroniza
             <li>Conversas analisadas: <b>{d.agente.analisadas}</b></li>
             {!!d.agente.falhas && <li>Falhas na última rodada: <b>{d.agente.falhas}</b></li>}
           </ul>
+
+          {/* Só aparece durante e depois da importação do histórico da coexistência. */}
+          {!!d.historico?.em && (
+            <ul className="cmd-lista" style={{ marginTop: 10 }}>
+              {d.historico.erro ? (
+                <li className="cmd-dim">
+                  Histórico antigo não veio: <b>{d.historico.erro}</b>
+                </li>
+              ) : (
+                <>
+                  <li>
+                    Histórico antigo:{" "}
+                    <b className={d.historico.porcento >= 100 ? "cmd-ok" : undefined}>
+                      {d.historico.porcento}%
+                    </b>
+                    {d.historico.porcento < 100 ? " — ainda chegando" : " — completo"}
+                  </li>
+                  <li>Conversas antigas guardadas: <b>{d.historico.mensagens}</b></li>
+                </>
+              )}
+            </ul>
+          )}
           <div className="cmd-topo-btns" style={{ marginTop: 12 }}>
             <button className="cmd-cancelar" onClick={onAtualizar} disabled={lendo}>
               {lendo ? <Loader size={13} /> : <RefreshCw size={13} />} Atualizar

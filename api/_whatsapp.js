@@ -45,6 +45,88 @@ export function diagnosticarAssinatura(corpoCru, cabecalho) {
   return `assinatura não confere (${corpoCru?.length || 0} bytes recebidos)`
 }
 
+/* ===== histórico da coexistência =====
+   Quando o número entra pela coexistência, a Meta manda até 180 dias de conversa no
+   campo 'history'. Vem em fases (0, 1, 2) e em pedaços que podem chegar fora de ordem,
+   e um único webhook pode descrever milhares de mensagens — por isso aqui só se lê e
+   converte, sem rede, sem modelo e sem transcrição. Disparo único: se perder, perdeu.
+
+   Formato (developers.facebook.com → webhooks/reference/history):
+     value.metadata.display_phone_number  → o número da Vigiar
+     value.history[].metadata             → { phase, chunk_order, progress }
+     value.history[].threads[]            → { id, context{wa_id,user_id}, messages[] }
+     messages[]                           → { from, from_user_id?, id, timestamp, type, ... } */
+
+export const ehHistorico = (campo) => campo === 'history'
+
+// Quem falou. A Meta não manda um campo de direção: from_user_id só existe quando foi o
+// cliente, e senão compara-se 'from' com o número da empresa.
+function doisLados(m, numeroDaEmpresa) {
+  if (m.from_user_id) return false
+  const de = so(m.from)
+  return !!de && !!numeroDaEmpresa && de === numeroDaEmpresa
+}
+const so = (v) => String(v || '').replace(/\D/g, '')
+
+export function lerHistorico(corpo) {
+  const mensagens = []
+  const erros = []
+  let progresso = null
+
+  for (const entrada of corpo?.entry || []) {
+    for (const mud of entrada.changes || []) {
+      if (!ehHistorico(mud.field)) continue
+      const v = mud.value || {}
+
+      for (const e of v.errors || []) {
+        erros.push(e.title || e.message || e.details || `erro ${e.code || ''}`.trim())
+      }
+
+      const numeroDaEmpresa = so(v.metadata?.display_phone_number)
+
+      for (const bloco of v.history || []) {
+        const md = bloco.metadata || {}
+        // Fica o pedaço mais adiantado: os chunks podem chegar fora de ordem.
+        const atual = { fase: Number(md.phase ?? 0), parte: Number(md.chunk_order ?? 0), porcento: Number(md.progress ?? 0) }
+        if (!progresso || atual.porcento > progresso.porcento) progresso = atual
+
+        for (const fio of bloco.threads || []) {
+          // Sem telefone não dá para pendurar a conversa em ficha nenhuma.
+          const telefone = fio.id || fio.context?.wa_id || ''
+          for (const m of fio.messages || []) {
+            const daEmpresa = doisLados(m, numeroDaEmpresa)
+            const tel = telefone || (daEmpresa ? '' : m.from) || ''
+            if (!so(tel)) continue
+            const tipo = m.type || 'text'
+            mensagens.push({
+              id: m.id,
+              telefone: tel,
+              nomePerfil: '',
+              daEmpresa,
+              tipo,
+              texto: textoDoHistorico(m, tipo),
+              midia: null,
+              em: new Date(Number(m.timestamp || 0) * 1000 || Date.now()).toISOString(),
+              doHistorico: true,
+            })
+          }
+        }
+      }
+    }
+  }
+  return { mensagens, progresso, erros }
+}
+
+function textoDoHistorico(m, tipo) {
+  // Mídia antiga vem como 'media_placeholder' e sem conteúdo nenhum: a Meta só manda o
+  // anexo de verdade para o que tem menos de 14 dias, num webhook à parte.
+  if (tipo === 'media_placeholder') return '(anexo antigo, não recuperável pela Meta)'
+  const direto = (TIPOS_TEXTO[tipo] || (() => ''))(m)
+  if (direto) return direto
+  if (m[tipo]?.caption) return m[tipo].caption
+  return descreverAnexo({ tipo, texto: '' })
+}
+
 /* ===== telefone ===== */
 
 // A Meta manda 553188887777. O CRM guarda (31) 98888-7777.

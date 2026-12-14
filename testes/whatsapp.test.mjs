@@ -95,6 +95,112 @@ ok('a chave de 8 dígitos liga as duas formas do mesmo número', () => {
   assert.equal(wa.chaveTelefone('5531988887777'), wa.chaveTelefone('(31) 8888-7777'))
 })
 
+/* ===== histórico da coexistência =====
+   É disparo único: se a leitura estiver errada na hora que o número conecta, os 180 dias
+   de conversa são perdidos e não dá para pedir de novo. Daí o cuidado aqui. */
+
+const VIGIAR = '553133334444'
+const historico = (threads, md = { phase: 1, chunk_order: 1, progress: 55 }) => ({
+  entry: [{
+    changes: [{
+      field: 'history',
+      value: {
+        messaging_product: 'whatsapp',
+        metadata: { display_phone_number: VIGIAR, phone_number_id: '123' },
+        history: [{ metadata: md, threads }],
+      },
+    }],
+  }],
+})
+
+console.log('\nHistórico da coexistência')
+ok('mensagem do cliente vem como do cliente', () => {
+  const { mensagens } = wa.lerHistorico(historico([{
+    id: '5531988887777', context: { wa_id: '5531988887777', user_id: 'US.1' },
+    messages: [{ from: '5531988887777', from_user_id: 'US.1', id: 'h1', timestamp: '1740000000', type: 'text', text: { body: 'Tem câmera com visão noturna?' } }],
+  }]))
+  assert.equal(mensagens.length, 1)
+  assert.equal(mensagens[0].daEmpresa, false)
+  assert.equal(mensagens[0].texto, 'Tem câmera com visão noturna?')
+  assert.equal(mensagens[0].doHistorico, true)
+})
+ok('mensagem da Vigiar é reconhecida pelo número da empresa', () => {
+  // Não existe campo de direção: a Meta espera que se compare 'from' com o número
+  // da empresa. Errar isso faz o CRM achar que o cliente falou sozinho.
+  const { mensagens } = wa.lerHistorico(historico([{
+    id: '5531988887777', context: { wa_id: '5531988887777' },
+    messages: [{ from: VIGIAR, id: 'h2', timestamp: '1740000100', type: 'text', text: { body: 'Temos sim, passo o orçamento' } }],
+  }]))
+  assert.equal(mensagens[0].daEmpresa, true)
+  assert.equal(mensagens[0].telefone, '5531988887777')
+})
+ok('from_user_id manda mais que o número: é sempre do cliente', () => {
+  const { mensagens } = wa.lerHistorico(historico([{
+    id: '5531988887777', context: { wa_id: '5531988887777' },
+    messages: [{ from: VIGIAR, from_user_id: 'US.9', id: 'h3', timestamp: '1740000200', type: 'text', text: { body: 'oi' } }],
+  }]))
+  assert.equal(mensagens[0].daEmpresa, false)
+})
+ok('anexo antigo não vira mensagem vazia', () => {
+  const { mensagens } = wa.lerHistorico(historico([{
+    id: '5531988887777', context: {},
+    messages: [{ from: '5531988887777', from_user_id: 'US.1', id: 'h4', timestamp: '1740000300', type: 'media_placeholder' }],
+  }]))
+  assert.match(mensagens[0].texto, /anexo antigo/)
+})
+ok('cliente sem telefone é descartado, não vira ficha fantasma', () => {
+  // Se o usuário adotou username, a Meta omite id, wa_id e from. Sem telefone não há
+  // como pendurar a conversa em cliente nenhum.
+  const { mensagens } = wa.lerHistorico(historico([{
+    context: { user_id: 'US.7' },
+    messages: [{ from_user_id: 'US.7', id: 'h5', timestamp: '1740000400', type: 'text', text: { body: 'sem telefone' } }],
+  }]))
+  assert.equal(mensagens.length, 0)
+})
+ok('progresso e fase são lidos', () => {
+  const { progresso } = wa.lerHistorico(historico([], { phase: 2, chunk_order: 3, progress: 100 }))
+  assert.deepEqual(progresso, { fase: 2, parte: 3, porcento: 100 })
+})
+ok('pedaços fora de ordem: fica o progresso mais adiantado', () => {
+  const corpo = historico([], { phase: 0, chunk_order: 1, progress: 20 })
+  corpo.entry[0].changes[0].value.history.push({ metadata: { phase: 1, chunk_order: 2, progress: 80 }, threads: [] })
+  corpo.entry[0].changes[0].value.history.push({ metadata: { phase: 1, chunk_order: 3, progress: 40 }, threads: [] })
+  assert.equal(wa.lerHistorico(corpo).progresso.porcento, 80)
+})
+ok('recusa da empresa é capturada como erro, não como silêncio', () => {
+  const corpo = historico([])
+  corpo.entry[0].changes[0].value.errors = [{ code: 2593109, title: 'History sync is turned off by the business from the WhatsApp Business App.' }]
+  const { erros } = wa.lerHistorico(corpo)
+  assert.equal(erros.length, 1)
+  assert.match(erros[0], /turned off by the business/)
+})
+ok('várias conversas em fios separados saem todas', () => {
+  const { mensagens } = wa.lerHistorico(historico([
+    { id: '5531988887777', context: {}, messages: [{ from: '5531988887777', from_user_id: 'A', id: 'a1', timestamp: '1740000000', type: 'text', text: { body: 'um' } }] },
+    { id: '5531977776666', context: {}, messages: [{ from: '5531977776666', from_user_id: 'B', id: 'b1', timestamp: '1740000000', type: 'text', text: { body: 'dois' } }] },
+  ]))
+  assert.equal(mensagens.length, 2)
+  assert.notEqual(wa.chaveTelefone(mensagens[0].telefone), wa.chaveTelefone(mensagens[1].telefone))
+})
+ok('webhook normal não é confundido com histórico', () => {
+  assert.equal(wa.ehHistorico('messages'), false)
+  assert.equal(wa.ehHistorico('history'), true)
+  const normal = {
+    entry: [{ changes: [{ field: 'messages', value: { messages: [
+      { id: 'x', from: '5531988887777', type: 'text', text: { body: 'oi' }, timestamp: '1' },
+    ] } }] }],
+  }
+  assert.equal(wa.lerHistorico(normal).mensagens.length, 0)
+  assert.equal(wa.lerWebhook(normal).length, 1)
+})
+ok('histórico não traz mídia para baixar, então nada expira', () => {
+  const { mensagens } = wa.lerHistorico(historico([{
+    id: '5531988887777', context: {},
+    messages: [{ from: '5531988887777', from_user_id: 'A', id: 'm1', timestamp: '1740000000', type: 'media_placeholder' }],
+  }]))
+  assert.equal(mensagens[0].midia, null)
+})
+
 /* ===== leitura do webhook ===== */
 
 const pacote = (campo, msgs, contatos = []) => ({

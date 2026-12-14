@@ -10,6 +10,7 @@ import { auth, donoDoSistema, lerColecao, gravar } from './prospect/_lib.js'
 import {
   assinaturaConfere, diagnosticarAssinatura, lerWebhook, formatarTelefone, chaveTelefone,
   transcrever, descreverAnexo, checarNumero, configurado, VERIFY_TOKEN,
+  ehHistorico, lerHistorico,
 } from './_whatsapp.js'
 import { analisarConversa, aplicarNaFicha } from './_crm_agente.js'
 
@@ -46,6 +47,12 @@ async function receber(request) {
 
   let corpo
   try { corpo = JSON.parse(cru.toString('utf8')) } catch { return Response.json({ ok: true }) }
+
+  // O histórico da coexistência tem caminho próprio: vem em volume e é disparo único.
+  if ((corpo?.entry || []).some((e) => (e.changes || []).some((c) => ehHistorico(c.field)))) {
+    return receberHistorico(corpo)
+  }
+
   const novas = lerWebhook(corpo)
   if (!novas.length) return Response.json({ ok: true, nada: true })
 
@@ -91,6 +98,65 @@ async function receber(request) {
   // 8h varre a fila do mesmo jeito — nada se perde.
   await cutucarProcessamento()
   return Response.json({ ok: true, recebidas: novas.length })
+}
+
+/* ===== 1b. o histórico da coexistência =====
+   Disparo único, no momento em que o número é conectado: a Meta manda até 180 dias de
+   conversa, possivelmente milhares de mensagens num só webhook. A regra da própria Meta
+   é "capture primeiro, processe depois" — então aqui não há transcrição, não há chamada
+   de modelo e não há cutucada no agente. Só guarda e marca para o agente ler com calma. */
+
+const LOTE_GRAVACAO = 400
+
+async function emLotes(colecao, itens, cab, uid) {
+  for (let i = 0; i < itens.length; i += LOTE_GRAVACAO) {
+    await gravar(colecao, itens.slice(i, i + LOTE_GRAVACAO), cab, uid)
+  }
+}
+
+async function receberHistorico(corpo) {
+  const { mensagens, progresso, erros } = lerHistorico(corpo)
+  const cab = auth()
+  const uid = await donoDoSistema(cab)
+  const estado = await lerEstado(cab)
+
+  if (erros.length) {
+    // O caso mais comum: a empresa recusou compartilhar o histórico no celular.
+    console.warn('[whatsapp] histórico recusado pela Meta:', erros.join(' | '))
+    await gravarEstado(cab, uid, { ...estado, historicoErro: erros.join(' | '), historicoEm: agora() })
+    return Response.json({ ok: true, historico: true, erros })
+  }
+
+  if (mensagens.length) {
+    await emLotes('wa_mensagens', mensagens.map((m) => ({
+      id: m.id, telefone: m.telefone, chave: chaveTelefone(m.telefone), nomePerfil: m.nomePerfil,
+      daEmpresa: m.daEmpresa, tipo: m.tipo, texto: m.texto, em: m.em,
+      processada: false, doHistorico: true,
+    })), cab, uid)
+
+    // Uma conversa por telefone, guardando a mensagem mais recente de cada.
+    const porTelefone = new Map()
+    for (const m of mensagens) {
+      const k = chaveTelefone(m.telefone)
+      const atual = porTelefone.get(k)
+      if (!atual || m.em > atual.ultimaEm) {
+        porTelefone.set(k, { id: k, telefone: m.telefone, nomePerfil: m.nomePerfil || '', ultimaEm: m.em, pendente: true, doHistorico: true })
+      }
+    }
+    await emLotes('wa_conversas', [...porTelefone.values()], cab, uid)
+  }
+
+  const porcento = progresso?.porcento ?? estado.historicoPorcento ?? 0
+  await gravarEstado(cab, uid, {
+    ...estado,
+    historicoEm: agora(),
+    historicoPorcento: Math.max(porcento, estado.historicoPorcento || 0),
+    historicoFase: progresso?.fase ?? estado.historicoFase ?? null,
+    historicoMensagens: (estado.historicoMensagens || 0) + mensagens.length,
+    historicoErro: '',
+  })
+
+  return Response.json({ ok: true, historico: true, guardadas: mensagens.length, progresso })
 }
 
 async function cutucarProcessamento() {
@@ -220,6 +286,13 @@ async function painel(request) {
       atualizados: estado.atualizados || 0,
       falhas: estado.falhas || 0,
       ultimoErro: estado.ultimoErro || '',
+    },
+    historico: {
+      em: estado.historicoEm || null,
+      porcento: estado.historicoPorcento || 0,
+      fase: estado.historicoFase ?? null,
+      mensagens: estado.historicoMensagens || 0,
+      erro: estado.historicoErro || '',
     },
     fila: conversas.filter((c) => c.pendente).length,
     urgentes: doAgente.filter((c) => c.urgencia === 'urgente' || c.urgencia === 'alta').length,
