@@ -127,6 +127,29 @@ function textoDoHistorico(m, tipo) {
   return descreverAnexo({ tipo, texto: '' })
 }
 
+/* ===== pedir a sincronização (coexistência) =====
+   O histórico NÃO vem sozinho ao conectar o número: tem que ser pedido, e a Meta dá 24h
+   de janela depois do onboarding. Cada pedido vale uma vez só — refazer exige desconectar
+   o número e repetir o cadastro inteiro.
+   (developers.facebook.com → embedded-signup/onboarding-business-app-users) */
+
+export async function pedirSincronizacao(tipo) {
+  if (!configurado()) return { ok: false, erro: 'Faltam as variáveis do WhatsApp na Vercel.' }
+  try {
+    const r = await fetch(`${GRAFO}/${PHONE_ID()}/smb_app_data`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', sync_type: tipo }),
+    })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) return { ok: false, erro: d?.error?.message || `Meta respondeu ${r.status}` }
+    // Guardar o request_id é recomendação da própria Meta, para abrir suporte se sumir.
+    return { ok: true, pedido: d.request_id || '' }
+  } catch (e) {
+    return { ok: false, erro: String(e.message || e) }
+  }
+}
+
 /* ===== agenda de contatos (coexistência) =====
    O histórico vem só com telefones. Os nomes chegam neste outro campo, na mesma hora,
    e depois a cada contato adicionado, editado ou removido no celular.

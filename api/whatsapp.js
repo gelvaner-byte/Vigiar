@@ -10,7 +10,7 @@ import { auth, donoDoSistema, lerColecao, gravar } from './prospect/_lib.js'
 import {
   assinaturaConfere, diagnosticarAssinatura, lerWebhook, formatarTelefone, chaveTelefone,
   transcrever, descreverAnexo, checarNumero, configurado, VERIFY_TOKEN,
-  ehHistorico, lerHistorico, ehAgenda, lerAgenda,
+  ehHistorico, lerHistorico, ehAgenda, lerAgenda, pedirSincronizacao,
 } from './_whatsapp.js'
 import { analisarConversa, aplicarNaFicha } from './_crm_agente.js'
 
@@ -324,6 +324,7 @@ async function painel(request) {
       ultimoErro: estado.ultimoErro || '',
     },
     historico: {
+      pedidaEm: estado.importacaoPedidaEm || null,
       em: estado.historicoEm || null,
       porcento: estado.historicoPorcento || 0,
       fase: estado.historicoFase ?? null,
@@ -372,6 +373,35 @@ export async function GET(request) {
 
 export async function POST(request) {
   const q = new URL(request.url).searchParams
+
+  // Tiro único e janela de 24h: só sai por ação de quem está logado, nunca sozinho.
+  if (q.get('acao') === 'importar') {
+    const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+    if (!jwt) return Response.json({ erro: 'Entre no sistema para importar.' }, { status: 401 })
+    try {
+      const cab = auth({ jwt })
+      const uid = await donoDoSistema(cab)
+      const estado = await lerEstado(cab)
+      if (estado.importacaoPedidaEm) {
+        return Response.json({
+          erro: 'A importação já foi pedida uma vez, em ' + estado.importacaoPedidaEm
+            + '. A Meta não aceita repetir: só desconectando o número e refazendo o cadastro.',
+        }, { status: 409 })
+      }
+      // Contatos primeiro, para o histórico já nascer com nome.
+      const agendaPedido = await pedirSincronizacao('smb_app_state_sync')
+      const historicoPedido = await pedirSincronizacao('history')
+      await gravarEstado(cab, uid, {
+        ...estado,
+        importacaoPedidaEm: agora(),
+        importacaoAgenda: agendaPedido.ok ? agendaPedido.pedido : `falhou: ${agendaPedido.erro}`,
+        importacaoHistorico: historicoPedido.ok ? historicoPedido.pedido : `falhou: ${historicoPedido.erro}`,
+      })
+      return Response.json({ agenda: agendaPedido, historico: historicoPedido })
+    } catch (e) {
+      return Response.json({ erro: String(e.message || e) }, { status: 500 })
+    }
+  }
 
   if (q.get('acao') === 'processar') {
     const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')

@@ -34,6 +34,10 @@ async function api(caminho, opcoes = {}, segundos = 120) {
 export const buscarCrmIA = () => api("/api/whatsapp?acao=painel");
 export const sincronizarCrmIA = () => api("/api/whatsapp?acao=processar", { method: "POST", body: "{}" }, 290);
 
+// Pede à Meta os 180 dias de conversa e a agenda do celular. Vale UMA vez só, e a Meta
+// fecha a janela 24h depois de o número ser conectado.
+export const importarHistoricoCrmIA = () => api("/api/whatsapp?acao=importar", { method: "POST", body: "{}" }, 60);
+
 // Conferir não apaga nada: fecha o item e guarda quem fechou e quando.
 export const conferirRevisao = (r) =>
   salvarRegistros("revisoes", [{ ...r, situacao: "conferida", conferidaEm: new Date().toISOString() }]);
@@ -73,7 +77,7 @@ const MOTIVO = {
   garantia: "Pedido de garantia",
 };
 
-export default function CrmInteligente({ dados, lendo, onAtualizar, onSincronizar, onResolverRevisao, onAbrirCliente }) {
+export default function CrmInteligente({ dados, lendo, onAtualizar, onSincronizar, onImportar, importando, onResolverRevisao, onAbrirCliente }) {
   const [relatorioAberto, setRelatorioAberto] = useState(false);
   const d = dados;
   const s = situacao(d);
@@ -122,20 +126,43 @@ export default function CrmInteligente({ dados, lendo, onAtualizar, onSincroniza
             {!!d.agente.falhas && <li>Falhas na última rodada: <b>{d.agente.falhas}</b></li>}
           </ul>
 
+          {/* Tiro único: a Meta só aceita o pedido uma vez, até 24h depois de conectar. */}
+          {d.conexao.ok && !d.historico?.pedidaEm && (
+            <div className="cmd-lista" style={{ marginTop: 10 }}>
+              <p className="cmd-dim">
+                Trazer as conversas antigas do celular: até 180 dias e a agenda de contatos.
+                A Meta aceita esse pedido <b>uma única vez</b>, e só até 24h depois de o número
+                ser conectado.
+              </p>
+              <button
+                className="cmd-cancelar"
+                style={{ marginTop: 8 }}
+                disabled={lendo || importando}
+                onClick={onImportar}
+              >
+                {importando ? <Loader size={13} /> : <RefreshCw size={13} />} Trazer conversas antigas
+              </button>
+            </div>
+          )}
+
           {/* Só aparece durante e depois da importação do histórico da coexistência. */}
-          {!!d.historico?.em && (
+          {(!!d.historico?.em || !!d.historico?.pedidaEm) && (
             <ul className="cmd-lista" style={{ marginTop: 10 }}>
               {d.historico.erro ? (
                 <li className="cmd-dim">
                   Histórico antigo não veio: <b>{d.historico.erro}</b>
+                </li>
+              ) : !d.historico.em ? (
+                <li className="cmd-dim">
+                  Conversas antigas pedidas à Meta. Elas chegam em lotes, pode levar alguns
+                  minutos.
                 </li>
               ) : (
                 <>
                   <li>
                     Histórico antigo:{" "}
                     <b className={d.historico.porcento >= 100 ? "cmd-ok" : undefined}>
-                      {d.historico.porcento}%
-                    </b>
+                      {d.historico.porcento}%</b>
                     {d.historico.porcento < 100 ? " — ainda chegando" : " — completo"}
                   </li>
                   <li>Conversas antigas guardadas: <b>{d.historico.mensagens}</b></li>

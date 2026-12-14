@@ -15,7 +15,7 @@ import PainelPoliticas from "./Politicas.jsx";
 import PainelCaixa, { resumoCaixa } from "./Caixa.jsx";
 import PainelMarketing, { buscarMarketing } from "./Marketing.jsx";
 import PainelCrm from "./Crm.jsx";
-import PainelCrmIA, { buscarCrmIA, sincronizarCrmIA, conferirRevisao } from "./CrmInteligente.jsx";
+import PainelCrmIA, { buscarCrmIA, sincronizarCrmIA, importarHistoricoCrmIA, conferirRevisao } from "./CrmInteligente.jsx";
 import { memoriasDasPoliticas, situacaoDaValidade } from "./politicas.js";
 
 /* ============ Centro de Comando — área restrita do dono ============ */
@@ -225,6 +225,29 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
     } catch (e) { onToast && onToast("Sincronizar: " + String(e.message || e)); }
     finally { setLendoCrmIA(false); }
   };
+
+  // Tiro único: a Meta só aceita esse pedido uma vez. Confirma antes de gastar a chance.
+  const [importandoHistorico, setImportandoHistorico] = useState(false);
+  const importarHistorico = async () => {
+    const certeza = window.confirm(
+      "Trazer as conversas antigas do WhatsApp?\n\n"
+      + "A Meta libera isso UMA ÚNICA VEZ, e só até 24h depois de o número ser conectado.\n"
+      + "Se der errado agora, para tentar de novo é preciso desconectar o número e refazer "
+      + "o cadastro inteiro.\n\nConfirma?",
+    );
+    if (!certeza) return;
+    setImportandoHistorico(true);
+    try {
+      const r = await importarHistoricoCrmIA();
+      const falhou = [!r.agenda?.ok && "agenda", !r.historico?.ok && "histórico"].filter(Boolean);
+      onToast && onToast(falhou.length
+        ? `Pedido recusado (${falhou.join(" e ")}): ${r.historico?.erro || r.agenda?.erro}`
+        : "Pedido feito. As conversas antigas chegam em lotes, acompanhe aqui no painel.");
+      setCrmIA(await buscarCrmIA());
+    } catch (e) { onToast && onToast("Importar histórico: " + String(e.message || e)); }
+    finally { setImportandoHistorico(false); }
+  };
+
   const hoje = new Date().toISOString().slice(0, 10);
   const mes = hoje.slice(0, 7);
 
@@ -597,6 +620,7 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
           <div className="cmd-cheio">
             <PainelCrmIA dados={crmIA} lendo={lendoCrmIA}
               onAtualizar={atualizarCrmIA} onSincronizar={sincronizarAgora}
+              onImportar={importarHistorico} importando={importandoHistorico}
               onResolverRevisao={async (r) => {
                 try {
                   await conferirRevisao(r);
