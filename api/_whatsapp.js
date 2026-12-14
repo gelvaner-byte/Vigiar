@@ -36,38 +36,13 @@ export function assinaturaConfere(corpoCru, cabecalho) {
   return crypto.timingSafeEqual(a, b)
 }
 
-// O corpo cru, byte a byte, porque é sobre ele que a Meta calcula a assinatura.
-// A rota pede bodyParser desligado, mas se algum dia a plataforma mudar e o corpo chegar
-// já lido, o último caminho reserializa o JSON — a Meta manda compacto, então costuma
-// bater; se não bater, a assinatura falha e a mensagem é recusada, que é o lado seguro.
-export async function lerCorpoCru(req) {
-  if (req.rawBody) {
-    const b = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody)
-    return Object.assign(b, { origem: 'rawBody' })
-  }
-  if (Buffer.isBuffer(req.body)) return Object.assign(req.body, { origem: 'bodyBuffer' })
-  if (typeof req.body === 'string') return Object.assign(Buffer.from(req.body), { origem: 'bodyString' })
-  if (!req.readableEnded && req.body === undefined) {
-    const b = await new Promise((resolve, reject) => {
-      const partes = []
-      req.on('data', (p) => partes.push(p))
-      req.on('end', () => resolve(Buffer.concat(partes)))
-      req.on('error', reject)
-    })
-    return Object.assign(b, { origem: 'stream' })
-  }
-  // Último recurso: o corpo já virou objeto. Reserializar quase nunca reproduz os bytes
-  // originais, então a assinatura vai falhar — e falhar é o lado seguro.
-  return Object.assign(Buffer.from(JSON.stringify(req.body ?? {})), { origem: 'reserializado' })
-}
-
 // Por que uma entrega foi recusada, sem vazar segredo nenhum. Serve para saber se o
 // problema é o App Secret trocado ou se a Meta mandou sem assinar.
 export function diagnosticarAssinatura(corpoCru, cabecalho) {
   if (!APP_SECRET()) return 'META_APP_SECRET ausente na Vercel'
   if (!cabecalho) return 'a Meta não mandou o cabeçalho x-hub-signature-256'
   if (!String(cabecalho).startsWith('sha256=')) return 'cabeçalho de assinatura em formato inesperado'
-  return `assinatura não confere (corpo lido via ${corpoCru?.origem || '?'}, ${corpoCru?.length || 0} bytes)`
+  return `assinatura não confere (${corpoCru?.length || 0} bytes recebidos)`
 }
 
 /* ===== telefone ===== */

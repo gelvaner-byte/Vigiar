@@ -8,12 +8,10 @@
 // Roda na nuvem. Não depende de computador ligado, navegador aberto nem usuário logado.
 import { auth, donoDoSistema, lerColecao, gravar } from './prospect/_lib.js'
 import {
-  assinaturaConfere, diagnosticarAssinatura, lerCorpoCru, lerWebhook, formatarTelefone, chaveTelefone,
+  assinaturaConfere, diagnosticarAssinatura, lerWebhook, formatarTelefone, chaveTelefone,
   transcrever, descreverAnexo, checarNumero, configurado, VERIFY_TOKEN,
 } from './_whatsapp.js'
 import { analisarConversa, aplicarNaFicha } from './_crm_agente.js'
-
-export const config = { api: { bodyParser: false } }
 
 const agora = () => new Date().toISOString()
 const MAX_POR_RODADA = 8          // conversas analisadas por chamada, para caber no tempo
@@ -34,19 +32,22 @@ const gravarEstado = (cab, uid, estado) =>
 
 /* ===== 1. webhook ===== */
 
-async function receber(req, res) {
-  const cru = await lerCorpoCru(req)
-  if (!assinaturaConfere(cru, req.headers['x-hub-signature-256'])) {
-    const porque = diagnosticarAssinatura(cru, req.headers['x-hub-signature-256'])
+async function receber(request) {
+  // request.arrayBuffer() devolve os bytes exatos que a Meta assinou. O helper req.body
+  // da Vercel já vem parseado, e reserializar nunca reproduz os mesmos bytes.
+  const cru = Buffer.from(await request.arrayBuffer())
+  const cabecalho = request.headers.get('x-hub-signature-256')
+  if (!assinaturaConfere(cru, cabecalho)) {
+    const porque = diagnosticarAssinatura(cru, cabecalho)
     // Vai para os Runtime Logs da Vercel. Não imprime segredo nem conteúdo de conversa.
     console.warn('[whatsapp] entrega recusada:', porque)
-    return res.status(401).json({ erro: 'assinatura inválida', porque })
+    return Response.json({ erro: 'assinatura inválida', porque }, { status: 401 })
   }
 
   let corpo
-  try { corpo = JSON.parse(cru.toString('utf8')) } catch { return res.status(200).json({ ok: true }) }
+  try { corpo = JSON.parse(cru.toString('utf8')) } catch { return Response.json({ ok: true }) }
   const novas = lerWebhook(corpo)
-  if (!novas.length) return res.status(200).json({ ok: true, nada: true })
+  if (!novas.length) return Response.json({ ok: true, nada: true })
 
   const cab = auth()
   const uid = await donoDoSistema(cab)
@@ -85,22 +86,24 @@ async function receber(req, res) {
     ultimoErro: '',
   })
 
-  // Responde já e cutuca o processamento numa chamada à parte: se a análise demorar, a
-  // Meta não fica esperando (e, se esta cutucada falhar, o cron das 8h varre do mesmo jeito).
-  res.status(200).json({ ok: true, recebidas: novas.length })
-  cutucarProcessamento(req)
+  // Cutuca o processamento numa chamada à parte e desiste de esperar em 900ms: a análise
+  // segue rodando lá, e a Meta recebe a resposta rápido. Se a cutucada falhar, o cron das
+  // 8h varre a fila do mesmo jeito — nada se perde.
+  await cutucarProcessamento()
+  return Response.json({ ok: true, recebidas: novas.length })
 }
 
-function cutucarProcessamento(req) {
+async function cutucarProcessamento() {
   const base = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ''
   if (!base || !process.env.CRON_SECRET) return
   const parar = new AbortController()
-  setTimeout(() => parar.abort(), 900)
-  fetch(`${base}/api/whatsapp?acao=processar`, {
+  const relogio = setTimeout(() => parar.abort(), 900)
+  await fetch(`${base}/api/whatsapp?acao=processar`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, 'content-type': 'application/json' },
     body: '{}', signal: parar.signal,
   }).catch(() => {})
+  clearTimeout(relogio)
 }
 
 /* ===== 2. o agente lendo as conversas ===== */
@@ -191,9 +194,9 @@ export async function processarPendentes({ cab, uid, limite = MAX_POR_RODADA }) 
 
 /* ===== 3. painel ===== */
 
-async function painel(req, res) {
-  const jwt = (req.headers.authorization || '').replace(/^Bearer\s+/i, '')
-  if (!jwt) return res.status(401).json({ erro: 'Entre no sistema para ver o painel.' })
+async function painel(request) {
+  const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+  if (!jwt) return Response.json({ erro: 'Entre no sistema para ver o painel.' }, { status: 401 })
   const cab = auth({ jwt })
 
   const [estado, conversas, revisoes, clientes, relatorios] = await Promise.all([
@@ -206,7 +209,7 @@ async function painel(req, res) {
   const numero = await checarNumero()
   const doAgente = clientes.filter((c) => c.doWhatsAppOficial)
 
-  return res.status(200).json({
+  return Response.json({
     conexao: { configurado: configurado(), ...numero },
     agente: {
       ultimoWebhookEm: estado.ultimoWebhookEm || null,
@@ -230,47 +233,53 @@ async function painel(req, res) {
 
 /* ===== porta ===== */
 
-const autorizadoInterno = (req) => {
+// Formato Web (Request → Response), e não (req, res), por um motivo específico: só assim
+// dá para ler os bytes crus do corpo. O helper req.body da Vercel entrega o JSON já
+// convertido, e a Meta assina os bytes originais — reserializar quebra toda verificação.
+const autorizadoInterno = (request) => {
   const s = process.env.CRON_SECRET
-  if (s && (req.headers.authorization || '') === `Bearer ${s}`) return true
-  return !s && !!(req.headers['x-vercel-cron'] || /vercel-cron/i.test(req.headers['user-agent'] || ''))
+  const h = request.headers
+  if (s && (h.get('authorization') || '') === `Bearer ${s}`) return true
+  return !s && !!(h.get('x-vercel-cron') || /vercel-cron/i.test(h.get('user-agent') || ''))
 }
 
-export default async function handler(req, res) {
-  const acao = String(req.query?.acao || '')
+export async function GET(request) {
+  const q = new URL(request.url).searchParams
 
-  if (req.method === 'GET' && acao === 'painel') return painel(req, res)
-
-  // A Meta confirma o webhook uma vez, batendo aqui com o token que você escolheu.
-  if (req.method === 'GET') {
-    const q = req.query || {}
-    if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === VERIFY_TOKEN() && VERIFY_TOKEN()) {
-      return res.status(200).send(String(q['hub.challenge'] || ''))
+  if (q.get('acao') === 'painel') {
+    try { return await painel(request) } catch (e) {
+      return Response.json({ erro: String(e.message || e) }, { status: 500 })
     }
-    return res.status(403).json({ erro: 'verificação recusada' })
   }
 
-  if (req.method === 'POST' && acao === 'processar') {
-    const jwt = (req.headers.authorization || '').replace(/^Bearer\s+/i, '')
-    const interno = autorizadoInterno(req)
+  // A Meta confirma o webhook uma vez, batendo aqui com o token que você escolheu.
+  if (q.get('hub.mode') === 'subscribe' && VERIFY_TOKEN() && q.get('hub.verify_token') === VERIFY_TOKEN()) {
+    return new Response(String(q.get('hub.challenge') || ''), {
+      status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
+  }
+  return Response.json({ erro: 'verificação recusada' }, { status: 403 })
+}
+
+export async function POST(request) {
+  const q = new URL(request.url).searchParams
+
+  if (q.get('acao') === 'processar') {
+    const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+    const interno = autorizadoInterno(request)
     // Ou é o cron/a própria rota, ou é alguém logado apertando "sincronizar agora".
-    if (!interno && !jwt) return res.status(401).json({ erro: 'não autorizado' })
+    if (!interno && !jwt) return Response.json({ erro: 'não autorizado' }, { status: 401 })
     try {
       const cab = interno ? auth() : auth({ jwt })
       const uid = await donoDoSistema(cab)
-      return res.status(200).json(await processarPendentes({ cab, uid }))
+      return Response.json(await processarPendentes({ cab, uid }))
     } catch (e) {
-      return res.status(500).json({ erro: String(e.message || e) })
+      return Response.json({ erro: String(e.message || e) }, { status: 500 })
     }
   }
 
-  if (req.method === 'POST') {
-    try { return await receber(req, res) } catch (e) {
-      // 200 de propósito: erro nosso não deve fazer a Meta reenviar em loop.
-      if (!res.headersSent) res.status(200).json({ ok: false, erro: String(e.message || e) })
-      return undefined
-    }
+  try { return await receber(request) } catch (e) {
+    // 200 de propósito: erro nosso não deve fazer a Meta reenviar em loop para sempre.
+    return Response.json({ ok: false, erro: String(e.message || e) })
   }
-
-  return res.status(405).json({ erro: 'método não suportado' })
 }
