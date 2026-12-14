@@ -41,6 +41,59 @@ ok('recusa assinatura de outro segredo', () => {
   assert.equal(wa.assinaturaConfere(c, outra), false)
 })
 
+/* ===== leitura do corpo cru =====
+   A assinatura é calculada sobre os bytes exatos. Se a plataforma entregar o corpo já
+   lido e o código reserializar, a assinatura nunca bate e toda mensagem real é perdida. */
+
+const req = (campos) => Object.assign({ headers: {}, readableEnded: true }, campos)
+
+console.log('\nCorpo cru')
+ok('corpo entregue como Buffer é usado byte a byte', async () => {
+  const bytes = Buffer.from('{"entry":[{"a":1}]}')
+  const cru = await wa.lerCorpoCru(req({ body: bytes }))
+  assert.equal(cru.toString(), '{"entry":[{"a":1}]}')
+  assert.equal(wa.assinaturaConfere(cru, assinar(bytes)), true)
+})
+ok('corpo entregue como string é usado byte a byte', async () => {
+  const texto = '{"entry":[{"a":1}]}'
+  const cru = await wa.lerCorpoCru(req({ body: texto }))
+  assert.equal(wa.assinaturaConfere(cru, assinar(Buffer.from(texto))), true)
+})
+ok('corpo que chega como stream é lido inteiro', async () => {
+  const bytes = Buffer.from('{"entry":[]}')
+  const ouvintes = {}
+  const r = req({
+    readableEnded: false, body: undefined,
+    on: (ev, fn) => { ouvintes[ev] = fn; if (ev === 'error') { ouvintes.data(bytes); ouvintes.end() } },
+  })
+  const cru = await wa.lerCorpoCru(r)
+  assert.equal(cru.toString(), '{"entry":[]}')
+  assert.equal(cru.origem, 'stream')
+})
+ok('objeto já parseado NÃO é confundido com Buffer', async () => {
+  // O bug antigo: JSON.stringify(Buffer) virava {"type":"Buffer","data":[...]}.
+  const cru = await wa.lerCorpoCru(req({ body: { entry: [] } }))
+  assert.equal(cru.origem, 'reserializado')
+  assert.ok(!cru.toString().includes('"type":"Buffer"'))
+})
+
+console.log('\nDiagnóstico da recusa')
+ok('sem cabeçalho o diagnóstico aponta a Meta, não o segredo', () => {
+  assert.match(wa.diagnosticarAssinatura(Buffer.from('{}'), undefined), /não mandou o cabeçalho/)
+})
+ok('com cabeçalho válido o diagnóstico aponta a assinatura e diz de onde veio o corpo', () => {
+  const c = Object.assign(Buffer.from('{}'), { origem: 'stream' })
+  const d = wa.diagnosticarAssinatura(c, assinar(Buffer.from('outro')))
+  assert.match(d, /não confere/)
+  assert.match(d, /stream/)
+})
+ok('o diagnóstico nunca devolve o segredo', () => {
+  const c = Object.assign(Buffer.from('{}'), { origem: 'stream' })
+  for (const cab of [undefined, 'lixo', assinar(Buffer.from('x'))]) {
+    assert.ok(!wa.diagnosticarAssinatura(c, cab).includes('segredo-de-teste'))
+  }
+})
+
 /* ===== telefone ===== */
 
 console.log('\nTelefone')

@@ -8,7 +8,7 @@
 // Roda na nuvem. Não depende de computador ligado, navegador aberto nem usuário logado.
 import { auth, donoDoSistema, lerColecao, gravar } from './prospect/_lib.js'
 import {
-  assinaturaConfere, lerCorpoCru, lerWebhook, formatarTelefone, chaveTelefone,
+  assinaturaConfere, diagnosticarAssinatura, lerCorpoCru, lerWebhook, formatarTelefone, chaveTelefone,
   transcrever, descreverAnexo, checarNumero, configurado, VERIFY_TOKEN,
 } from './_whatsapp.js'
 import { analisarConversa, aplicarNaFicha } from './_crm_agente.js'
@@ -37,7 +37,10 @@ const gravarEstado = (cab, uid, estado) =>
 async function receber(req, res) {
   const cru = await lerCorpoCru(req)
   if (!assinaturaConfere(cru, req.headers['x-hub-signature-256'])) {
-    return res.status(401).json({ erro: 'assinatura inválida' })
+    const porque = diagnosticarAssinatura(cru, req.headers['x-hub-signature-256'])
+    // Vai para os Runtime Logs da Vercel. Não imprime segredo nem conteúdo de conversa.
+    console.warn('[whatsapp] entrega recusada:', porque)
+    return res.status(401).json({ erro: 'assinatura inválida', porque })
   }
 
   let corpo
