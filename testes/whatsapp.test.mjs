@@ -201,6 +201,41 @@ ok('histórico não traz mídia para baixar, então nada expira', () => {
   assert.equal(mensagens[0].midia, null)
 })
 
+console.log('\nAgenda de contatos')
+const agenda = (itens) => ({
+  entry: [{ changes: [{ field: 'smb_app_state_sync', value: { state_sync: itens } }] }],
+})
+
+ok('contato adicionado vira nome', () => {
+  const [c] = wa.lerAgenda(agenda([
+    { type: 'contact', action: 'add', contact: { full_name: 'Condomínio Alfa', first_name: 'Alfa', phone_number: '5531988887777' } },
+  ]))
+  assert.equal(c.nome, 'Condomínio Alfa')
+  assert.equal(c.removido, false)
+})
+ok('remoção vem sem nome e marcada como removida', () => {
+  const [c] = wa.lerAgenda(agenda([
+    { type: 'contact', action: 'remove', contact: { phone_number: '5531988887777' } },
+  ]))
+  assert.equal(c.removido, true)
+  assert.equal(c.nome, '')
+})
+ok('contato sem telefone é descartado', () => {
+  assert.equal(wa.lerAgenda(agenda([
+    { type: 'contact', action: 'add', contact: { full_name: 'Sem número' } },
+  ])).length, 0)
+})
+ok('só o tipo contact é lido', () => {
+  assert.equal(wa.lerAgenda(agenda([
+    { type: 'outra_coisa', action: 'add', contact: { full_name: 'X', phone_number: '5531988887777' } },
+  ])).length, 0)
+})
+ok('agenda e histórico não se confundem', () => {
+  assert.equal(wa.ehAgenda('smb_app_state_sync'), true)
+  assert.equal(wa.ehAgenda('history'), false)
+  assert.equal(wa.ehHistorico('smb_app_state_sync'), false)
+})
+
 /* ===== leitura do webhook ===== */
 
 const pacote = (campo, msgs, contatos = []) => ({

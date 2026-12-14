@@ -127,6 +127,34 @@ function textoDoHistorico(m, tipo) {
   return descreverAnexo({ tipo, texto: '' })
 }
 
+/* ===== agenda de contatos (coexistência) =====
+   O histórico vem só com telefones. Os nomes chegam neste outro campo, na mesma hora,
+   e depois a cada contato adicionado, editado ou removido no celular.
+   (developers.facebook.com → webhooks/reference/smb_app_state_sync) */
+
+export const ehAgenda = (campo) => campo === 'smb_app_state_sync'
+
+export function lerAgenda(corpo) {
+  const contatos = []
+  for (const entrada of corpo?.entry || []) {
+    for (const mud of entrada.changes || []) {
+      if (!ehAgenda(mud.field)) continue
+      for (const item of mud.value?.state_sync || []) {
+        if (item.type !== 'contact') continue
+        const c = item.contact || {}
+        if (!so(c.phone_number)) continue
+        contatos.push({
+          telefone: c.phone_number,
+          // Em remoção a Meta omite os nomes, então nome vem vazio de propósito.
+          nome: c.full_name || c.first_name || '',
+          removido: item.action === 'remove',
+        })
+      }
+    }
+  }
+  return contatos
+}
+
 /* ===== telefone ===== */
 
 // A Meta manda 553188887777. O CRM guarda (31) 98888-7777.

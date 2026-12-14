@@ -10,7 +10,7 @@ import { auth, donoDoSistema, lerColecao, gravar } from './prospect/_lib.js'
 import {
   assinaturaConfere, diagnosticarAssinatura, lerWebhook, formatarTelefone, chaveTelefone,
   transcrever, descreverAnexo, checarNumero, configurado, VERIFY_TOKEN,
-  ehHistorico, lerHistorico,
+  ehHistorico, lerHistorico, ehAgenda, lerAgenda,
 } from './_whatsapp.js'
 import { analisarConversa, aplicarNaFicha } from './_crm_agente.js'
 
@@ -48,10 +48,10 @@ async function receber(request) {
   let corpo
   try { corpo = JSON.parse(cru.toString('utf8')) } catch { return Response.json({ ok: true }) }
 
+  const campos = (corpo?.entry || []).flatMap((e) => (e.changes || []).map((c) => c.field))
   // O histórico da coexistência tem caminho próprio: vem em volume e é disparo único.
-  if ((corpo?.entry || []).some((e) => (e.changes || []).some((c) => ehHistorico(c.field)))) {
-    return receberHistorico(corpo)
-  }
+  if (campos.some(ehHistorico)) return receberHistorico(corpo)
+  if (campos.some(ehAgenda)) return receberAgenda(corpo)
 
   const novas = lerWebhook(corpo)
   if (!novas.length) return Response.json({ ok: true, nada: true })
@@ -134,13 +134,21 @@ async function receberHistorico(corpo) {
       processada: false, doHistorico: true,
     })), cab, uid)
 
+    // A agenda pode ter chegado antes ou depois: a ordem não é garantida. Se já houver
+    // nome guardado, a conversa nasce com ele; senão receberAgenda batiza depois.
+    const nomes = new Map(
+      (await lerColecao('wa_contatos', cab, { limite: 4000 }))
+        .filter((c) => c.nome && !c.removido)
+        .map((c) => [String(c.id), c.nome]),
+    )
+
     // Uma conversa por telefone, guardando a mensagem mais recente de cada.
     const porTelefone = new Map()
     for (const m of mensagens) {
       const k = chaveTelefone(m.telefone)
       const atual = porTelefone.get(k)
       if (!atual || m.em > atual.ultimaEm) {
-        porTelefone.set(k, { id: k, telefone: m.telefone, nomePerfil: m.nomePerfil || '', ultimaEm: m.em, pendente: true, doHistorico: true })
+        porTelefone.set(k, { id: k, telefone: m.telefone, nomePerfil: nomes.get(k) || m.nomePerfil || '', ultimaEm: m.em, pendente: true, doHistorico: true })
       }
     }
     await emLotes('wa_conversas', [...porTelefone.values()], cab, uid)
@@ -157,6 +165,34 @@ async function receberHistorico(corpo) {
   })
 
   return Response.json({ ok: true, historico: true, guardadas: mensagens.length, progresso })
+}
+
+/* ===== 1c. a agenda de contatos =====
+   Chega junto com o histórico e depois a cada mudança no celular. Serve para a conversa
+   ter nome e não só telefone. Nome de contato não decide nada sozinho: é só rótulo. */
+
+async function receberAgenda(corpo) {
+  const contatos = lerAgenda(corpo)
+  if (!contatos.length) return Response.json({ ok: true, agenda: true, nada: true })
+
+  const cab = auth()
+  const uid = await donoDoSistema(cab)
+
+  await emLotes('wa_contatos', contatos.map((c) => ({
+    id: chaveTelefone(c.telefone), telefone: c.telefone, nome: c.nome, removido: c.removido,
+  })), cab, uid)
+
+  // Dá nome às conversas que já estavam guardadas sem ele.
+  const porChave = new Map(contatos.filter((c) => c.nome && !c.removido).map((c) => [chaveTelefone(c.telefone), c.nome]))
+  if (porChave.size) {
+    const conversas = await lerColecao('wa_conversas', cab)
+    const batizar = conversas
+      .filter((v) => !v.nomePerfil && porChave.has(String(v.id)))
+      .map((v) => ({ ...v, nomePerfil: porChave.get(String(v.id)) }))
+    if (batizar.length) await emLotes('wa_conversas', batizar, cab, uid)
+  }
+
+  return Response.json({ ok: true, agenda: true, contatos: contatos.length })
 }
 
 async function cutucarProcessamento() {
