@@ -61,7 +61,8 @@ async function comToken(caminho, opcoes = {}, segundos = 40) {
   return corpo;
 }
 
-export const buscarProspect = () => comToken("/api/prospect/dados");
+// A leitura ficou no GET de /api/prospect/atualizar (teto de 12 funções da Vercel).
+export const buscarProspect = () => comToken("/api/prospect/atualizar");
 
 // Pesquisa é a chamada demorada do sistema: dou quase cinco minutos antes de desistir.
 export const pesquisarProspect = (pedido, segmentos) =>

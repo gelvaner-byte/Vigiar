@@ -14,6 +14,8 @@
     "api/cron.js": { "maxDuration": 300 },
     "api/whatsapp.js": { "maxDuration": 300 },
     "api/marketing.js": { "maxDuration": 300 },
-    "api/prospect/pesquisar.js": { "maxDuration": 300 }
+    "api/prospect/pesquisar.js": { "maxDuration": 300 },
+    "api/keepalive.js": { "maxDuration": 300 },
+    "api/financeiro.js": { "maxDuration": 300 }
   }
 }

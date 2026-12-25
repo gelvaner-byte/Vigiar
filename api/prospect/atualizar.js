@@ -1,5 +1,8 @@
 // Move o lead no funil e registra o que aconteceu no contato — tudo lançado à mão pelo Gelvan.
 // Este endereço NÃO envia mensagem para ninguém. Só anota.
+//
+// O GET deste mesmo endereço LÊ a base de prospecção (era /api/prospect/dados). Os dois
+// vieram para cá porque o plano da Vercel tem teto de 12 funções e o projeto está nele.
 import { ESTAGIOS, auth, gravar, gravarConfig, lerColecao, lerConfig } from './_lib.js'
 import { usuarioDoToken } from '../ml/_lib.js'
 
@@ -8,8 +11,35 @@ const jwtDa = (req) => {
   return a.startsWith('Bearer ') ? a.slice(7) : ''
 }
 
+// Leitura do painel e do TRON. Só leitura.
+async function ler(req, res) {
+  const jwt = jwtDa(req)
+  const dono = jwt ? await usuarioDoToken(jwt) : null
+  if (!dono) return res.status(401).json({ erro: 'Entre com a conta do dono.' })
+
+  try {
+    const cabecalhos = { apikey: process.env.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${jwt}` }
+    const [leads, relatorios, cfg] = await Promise.all([
+      lerColecao('prospect_leads', cabecalhos),
+      lerColecao('prospect_relatorios', cabecalhos, { limite: 120 }),
+      lerConfig(cabecalhos),
+    ])
+    relatorios.sort((a, b) => String(b.data).localeCompare(String(a.data)))
+    leads.sort((a, b) => (b.pontuacao || 0) - (a.pontuacao || 0))
+    return res.status(200).json({
+      configurado: !!process.env.ANTHROPIC_API_KEY,
+      rotinaPronta: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
+      cfg, leads, relatorios, lidoEm: new Date().toISOString(),
+    })
+  } catch (e) {
+    console.error('prospect/dados', e)
+    return res.status(502).json({ erro: String(e.message || e) })
+  }
+}
+
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST.' })
+  if (req.method === 'GET') return ler(req, res)
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'Use GET ou POST.' })
 
   const jwt = jwtDa(req)
   const dono = jwt ? await usuarioDoToken(jwt) : null
