@@ -73,11 +73,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 2) ADICIONE VOCÊ MESMO O SEU USUÁRIO COMO DONO
 -- ---------------------------------------------------------------------------
--- Troque o e-mail abaixo pelo e-mail com que você entra no app e rode.
+-- Este é o e-mail com que você entra no app. É o mesmo que o código já trata como dono
+-- (TRON_DONOS e o ehDono do App.jsx caem nele quando não há dono em config/equipe).
 -- Se o e-mail estiver errado, nada acontece (0 linhas) e o financeiro fica vazio.
 insert into fin_acesso (user_id, papel)
 select id, 'dono' from auth.users
-where lower(email) = lower('gelvaner@gmail.com')
+where lower(email) = lower('acesso@vigiar.app')
 on conflict (user_id) do nothing;
 
 -- ---------------------------------------------------------------------------
