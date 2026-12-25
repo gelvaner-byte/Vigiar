@@ -25,6 +25,11 @@
 create table if not exists orc_registros_backup_financeiro as
   select * from orc_registros;
 
+-- O backup é uma cópia de TUDO. Sem RLS ele ficaria legível pela chave pública do app —
+-- o contrário do que este arquivo existe para fazer. Com RLS ligada e nenhuma política,
+-- só o SQL Editor e o servidor (chave de serviço) alcançam. É o que um backup deve ser.
+alter table orc_registros_backup_financeiro enable row level security;
+
 -- ---------------------------------------------------------------------------
 -- 1) quem é dono — a fonte da verdade fica no banco
 -- ---------------------------------------------------------------------------
