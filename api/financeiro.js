@@ -165,7 +165,12 @@ async function get(req, res) {
         projecao,
         alertas: alertas(dados, projecao, { hoje, cfg: dados.cfg }),
         bling,
-        cfg: { categorias: dados.cfg.categorias, alertas: dados.cfg.alertas },
+        cfg: {
+          categorias: dados.cfg.categorias,
+          alertas: dados.cfg.alertas,
+          // Consumo da IA: contagem de tokens por mês, nunca a chave nem o conteúdo.
+          custoIA: dados.cfg.custoIA || {},
+        },
         canais: dados.canais.map((c) => ({ id: c.blingId, descricao: c.descricao, tipo: c.tipo, origem: c.origem })),
         iaConfigurada: !!process.env.ANTHROPIC_API_KEY,
         lidoEm: new Date().toISOString(),

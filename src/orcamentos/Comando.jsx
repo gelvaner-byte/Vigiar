@@ -16,6 +16,7 @@ import PainelCaixa, { resumoCaixa } from "./Caixa.jsx";
 import PainelMarketing, { buscarMarketing } from "./Marketing.jsx";
 import PainelCrm from "./Crm.jsx";
 import PainelCrmIA, { buscarCrmIA, sincronizarCrmIA, importarHistoricoCrmIA, conferirRevisao } from "./CrmInteligente.jsx";
+import PainelFinanceiro, { buscarFinanceiro } from "./Financeiro.jsx";
 import { memoriasDasPoliticas, situacaoDaValidade } from "./politicas.js";
 
 /* ============ Centro de Comando — área restrita do dono ============ */
@@ -226,6 +227,21 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
     finally { setLendoCrmIA(false); }
   };
 
+  // Financeiro: o servidor confere o papel antes de montar qualquer número. Se a resposta
+  // vier 403, é porque quem está na tela não é dono — e aí nem o número chega aqui.
+  const [painelFin, setPainelFin] = useState(null);
+  const [lendoFin, setLendoFin] = useState(false);
+  const [erroFin, setErroFin] = useState("");
+  const atualizarFinanceiro = async () => {
+    setLendoFin(true);
+    setErroFin("");
+    try { setPainelFin(await buscarFinanceiro()); }
+    catch (e) {
+      setPainelFin(null);
+      setErroFin(String(e.message || e));
+    } finally { setLendoFin(false); }
+  };
+
   // Tiro único: a Meta só aceita esse pedido uma vez. Confirma antes de gastar a chance.
   const [importandoHistorico, setImportandoHistorico] = useState(false);
   const importarHistorico = async () => {
@@ -326,6 +342,9 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
     { id: "crmia", nome: "CRM INTELIGENTE", icon: <MessageSquare size={14} />,
       badge: (crmIA?.revisoes?.length || 0) + (crmIA?.fila || 0) || null,
       urgente: !!(crmIA?.revisoes?.length || crmIA?.urgentes) },
+    { id: "financeiro", nome: "FINANCEIRO", icon: <CircleDollarSign size={14} />,
+      badge: (painelFin?.alertas || []).length || null,
+      urgente: !!(painelFin?.alertas || []).some((a) => a.urgente) },
     { id: "tron", nome: "TRON", icon: <Bot size={14} /> },
     { id: "ml", nome: "MERCADO LIVRE", icon: <ShoppingCart size={14} />, badge: ml?.anuncios?.ativos || null },
     { id: "prospect", nome: "PROSPECÇÃO", icon: <Target size={14} />,
@@ -389,7 +408,12 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
         <nav className="cmd-abas" role="tablist">
           {ABAS.map((a) => (
             <button key={a.id} role="tab" aria-selected={aba === a.id} title={a.nome}
-              className={"cmd-aba" + (aba === a.id ? " ativa" : "")} onClick={() => setAba(a.id)}>
+              className={"cmd-aba" + (aba === a.id ? " ativa" : "")}
+              onClick={() => {
+                setAba(a.id);
+                // O financeiro lê muita coisa: só busca quando a aba é aberta.
+                if (a.id === "financeiro" && !painelFin && !lendoFin) atualizarFinanceiro();
+              }}>
               <span className="cmd-aba-ico">
                 {a.icon}
                 {a.badge ? <i className={"cmd-aba-ponto" + (a.urgente ? " urgente" : "")} /> : null}
@@ -628,6 +652,14 @@ export default function Comando({ orcamentos, ordens, clientes, cerebro = [], on
                 } catch (e) { onToast && onToast("Não deu para marcar: " + String(e.message || e)); }
               }} />
           </div>
+        )}
+
+        {aba === "financeiro" && (
+          <PainelFinanceiro
+            dados={painelFin} lendo={lendoFin} erro={erroFin}
+            politicas={politicas ? `Orçamento vale ${politicas.validadeDias || 15} dias. Garantia: ${politicas.garantiaComProdutoMeses || 12} meses com produto, ${politicas.garantiaMaoDeObraDias || 90} dias só mão de obra.` : ""}
+            onAtualizar={atualizarFinanceiro} onToast={onToast}
+          />
         )}
 
         {aba === "marketing" && (

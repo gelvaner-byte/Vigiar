@@ -4,7 +4,7 @@ import {
   Check, X, Clock, AlertTriangle, Phone, MapPin, Send, ChevronLeft,
   CalendarClock, CircleCheck, Pencil, ThumbsUp, ThumbsDown, Copy, Download,
   UserRound, Users, Star, Upload, LogOut, RefreshCw, Package, ExternalLink, ListChecks, ChevronRight, Search,
-  Megaphone, TrendingUp, Target, CalendarDays, Mail
+  Megaphone, TrendingUp, Target, CalendarDays, Mail, CircleDollarSign
 } from "lucide-react";
 import { supabase } from "./supabaseOrc";
 import Comando from "./Comando.jsx";
@@ -12,6 +12,7 @@ import { buscarProspect, moverProspect, pausarProspect, pesquisarProspect, ROTUL
 import { lerPoliticas, politicasParaAgentes, situacaoDaValidade, textoGarantia, tipoGarantiaSugerido, venceEm } from "./politicas.js";
 import TelaProposta from "./Proposta.jsx";
 import PainelCrm from "./Crm.jsx";
+import PainelLancamentos from "./Lancamentos.jsx";
 import { propostaDesatualizada } from "./proposta.js";
 import {
   carregarTudo, sincronizarLista, salvarRegistros, salvarConfig, excluirRegistros,
@@ -1092,11 +1093,15 @@ function App() {
         {view === "servicos" && (
           <ListaOrdens ordens={ordens} onAbrir={setOsAberta} onShare={setShare} />
         )}
+        {view === "lancamentos" && (
+          <PainelLancamentos quemSou={meuNome || meuEmail} onToast={setToast}
+            politicas={politicas ? `Orçamento vale ${politicas.validadeDias || 15} dias.` : ""} />
+        )}
           </>
         )}
       </main>
 
-      {papel === "escritorio" && (
+      {papel === "escritorio" && view !== "lancamentos" && (
         <button
           className="vg-fab"
           onClick={() =>
@@ -1117,6 +1122,7 @@ function App() {
           <NavBtn ativo={view === "clientes"} onClick={() => setView("clientes")} icon={<Users size={20} />} label="Clientes" />
           <NavBtn ativo={view === "orcamentos"} onClick={() => setView("orcamentos")} icon={<FileText size={20} />} label="Orçamentos" />
           <NavBtn ativo={view === "servicos"} onClick={() => setView("servicos")} icon={<Wrench size={20} />} label="Serviços" />
+          <NavBtn ativo={view === "lancamentos"} onClick={() => setView("lancamentos")} icon={<CircleDollarSign size={20} />} label="Lançamentos" />
         </nav>
       )}
 
