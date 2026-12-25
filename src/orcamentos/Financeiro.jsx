@@ -1514,11 +1514,10 @@ const EstiloFin = () => (
 .fin-tabela{width:100%;border-collapse:collapse;font-size:12px}
 .fin-tabela th{text-align:left;font-size:9.5px;letter-spacing:.8px;text-transform:uppercase;color:#6f87a8;
   padding:7px 8px;border-bottom:1px solid rgba(120,180,255,.2);white-space:nowrap;
-  font-family:"JetBrains Mono",ui-monospace,"Courier New",monospace}
+  font-variant-numeric:tabular-nums}
 .fin-tabela td{padding:8px;border-bottom:1px solid rgba(120,180,255,.08);color:#b9cbe4;
   max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fin-tabela th.n,.fin-tabela td.n{text-align:right;font-variant-numeric:tabular-nums;
-  font-family:"JetBrains Mono",ui-monospace,"Courier New",monospace}
+.fin-tabela th.n,.fin-tabela td.n{text-align:right;font-variant-numeric:tabular-nums;}
 .fin-tabela tr:hover td{background:rgba(120,180,255,.05)}
 .fin-tabela tr.clicavel{cursor:pointer}
 
@@ -1536,7 +1535,7 @@ const EstiloFin = () => (
 @media (min-width:700px){.fin-sheet-caixa{border-radius:14px}}
 .fin-sheet-caixa header{display:flex;align-items:center;gap:10px;padding:14px 16px;
   border-bottom:1px solid rgba(120,180,255,.14);font-size:11px;font-weight:800;letter-spacing:2px;
-  color:#ff9a45;font-family:"JetBrains Mono",ui-monospace,"Courier New",monospace}
+  color:#ff9a45;font-variant-numeric:tabular-nums}
 .fin-sheet-caixa header button{margin-left:auto}
 .fin-sheet-corpo{padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .fin-sheet-caixa footer{display:flex;gap:10px;justify-content:flex-end;padding:13px 16px;
@@ -1564,7 +1563,7 @@ const EstiloFin = () => (
 .fin-aviso b{color:#ffd79a}
 .fin-code{display:block;margin-top:8px;background:rgba(6,12,22,.95);border:1px solid rgba(120,180,255,.2);
   padding:9px 11px;border-radius:6px;font-size:12px;color:#ffc178;word-break:break-all;
-  font-family:"JetBrains Mono",ui-monospace,"Courier New",monospace}
+  font-variant-numeric:tabular-nums}
 .fin-ajuste{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center;font-size:12.5px;
   color:#b9cbe4;padding:8px 0;border-bottom:1px solid rgba(120,180,255,.1)}
 .fin-ajuste input{background:rgba(6,12,22,.9);border:1px solid rgba(120,180,255,.2);color:#e6eef8;

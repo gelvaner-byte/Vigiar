@@ -4085,7 +4085,7 @@ function Estilos() {
 .vg-reag-hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
 .vg-reag-hist li{font-size:12px;line-height:1.5;color:#5a3a20;padding-bottom:6px;border-bottom:1px solid #f0d8c0}
 .vg-reag-hist li:last-child{border-bottom:none}
-.vg-reag-hist b{font-family:"JetBrains Mono",ui-monospace,"Courier New",monospace}
+.vg-reag-hist b{font-variant-numeric:tabular-nums}
 .vg-reag-hist em{display:block;font-style:normal;font-size:10.5px;color:#9a7b60;margin-top:2px}
 .vg-check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:#5a3a20;cursor:pointer}
 .vg-check input{width:17px;height:17px;accent-color:#e2640a}

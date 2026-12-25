@@ -327,7 +327,7 @@ function Estilo() {
   border:1px solid rgba(120,180,255,.14)}
 .imp-resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
 .imp-resumo div{padding:10px 12px;border-radius:10px;background:rgba(120,180,255,.05);border:1px solid rgba(120,180,255,.14)}
-.imp-resumo b{display:block;font-size:19px;font-family:"JetBrains Mono",ui-monospace,monospace;color:#fff}
+.imp-resumo b{display:block;font-size:19px;font-variant-numeric:tabular-nums;color:#fff}
 .imp-resumo b.aviso{color:#ffb27a}
 .imp-resumo span{display:block;font-size:10px;color:#6f87a8;margin-top:2px}
 .imp-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}

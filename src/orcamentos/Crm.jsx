@@ -699,7 +699,7 @@ function Estilo() {
     <style>{`
 .crm{display:flex;flex-direction:column;gap:13px;font-size:13px}
 .crm h4{margin:0;font-size:10px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;
-  color:#ff9a45;font-family:"JetBrains Mono",ui-monospace,monospace}
+  color:#ff9a45;font-variant-numeric:tabular-nums}
 .crm-dim{margin:0;font-size:12px;line-height:1.55;color:#7e94b4}
 .crm-erro{font-size:12px;color:#ff8f8f}
 .crm-topo{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -791,7 +791,7 @@ function Estilo() {
 @media (min-width:560px){.crm-resumo{grid-template-columns:repeat(4,1fr)}}
 .crm-resumo div{padding:10px 12px;border-radius:10px;background:rgba(120,180,255,.05);
   border:1px solid rgba(120,180,255,.14)}
-.crm-resumo b{display:block;font-size:17px;font-family:"JetBrains Mono",ui-monospace,monospace;color:#fff}
+.crm-resumo b{display:block;font-size:17px;font-variant-numeric:tabular-nums;color:#fff}
 .crm-resumo b.frio{color:#ff8f8f}
 .crm-resumo span{display:block;font-size:10px;color:#6f87a8;margin-top:2px}
 .crm-retorno-topo{display:flex;align-items:center;gap:9px;border-radius:10px;padding:10px 12px;font-size:12.5px;
@@ -841,7 +841,7 @@ function Estilo() {
 .crm-linha-tempo{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
 .crm-linha-tempo li{display:flex;gap:11px;padding-bottom:9px;border-bottom:1px solid rgba(120,180,255,.1)}
 .crm-quando{flex-shrink:0;width:104px;font-size:10.5px;color:#6f87a8;
-  font-family:"JetBrains Mono",ui-monospace,monospace}
+  font-variant-numeric:tabular-nums}
 .crm-linha-tempo div{flex:1;min-width:0;font-size:12.5px;line-height:1.55;color:#b9cbe4}
 .crm-linha-tempo b{color:#fff}
 .crm-linha-tempo em{display:block;font-style:normal;font-size:10.5px;color:#6f87a8;margin-top:2px}
